@@ -382,8 +382,11 @@ export default {
       // 그림 저장을 기다리는 사이 같은 이름의 사진이 먼저 떴거나, 더 새 알림이 떠 있으면 덮지 않음
       if (done[`${name}.jpg`] || done[`${name}.png`]) return
       if (self.mode === 'arrive' && self.cur.name && self.cur.name > name) return
-      if (!(self.mode === 'list' && browsing)) self.show(cur)
-      self.notifyArrival()
+      // 6.0: 읽기 화면이 위에 남아 있으면(앱이 뒤에 살아 있던 경우) 닫고 새 알림을 보여 줌
+      self.toFront(() => {
+        if (!(self.mode === 'list' && browsing)) self.show(cur)
+        self.notifyArrival()
+      })
     }
     if (!jobs.length) showNow()
     else {
@@ -406,7 +409,8 @@ export default {
       success() {
         const hadText = done[`${name}.json`]
         try { file.delete({ uri: `${DIR}/${name}.json` }) } catch (e) {}
-        if (self.mode !== 'list' || self.cur.name === name) self.show({ name, img: uri, icon: '', app: '', sender: '', parts: [], pending: false, e: '', ew: 0, eh: 0, sf: '', sw: 0, sh: 0, hf: '', hw: 0, hh: 0 })
+        // 6.0: 목록으로 비켜 둔 앱(만지지 않은 목록)에 사진이 와도 도착 화면으로
+        if (self.mode !== 'list' || self.cur.name === name || !browsing) self.show({ name, img: uri, icon: '', app: '', sender: '', parts: [], pending: false, e: '', ew: 0, eh: 0, sf: '', sw: 0, sh: 0, hf: '', hw: 0, hh: 0 })
         if (!hadText) self.notifyArrival()
         else if (self.alert.quiet) self.quietClose() // 사진 저장이 끝난 뒤 닫히도록 다시 맞춤
         else if (self.mode === 'arrive' && self.cur.name === name) self.armClose(self.showMs()) // 사진이 뜬 순간부터 다시 정한 시간
@@ -765,7 +769,22 @@ export default {
 
   // 5.9 시험: 자동으로 닫을 때 앱을 끝내지 않고 목록으로 바꿔 두기만 함 (화면은 워치 설정대로 꺼짐)
   // → 다음 알림 때 앱을 처음부터 켜지 않아도 되는지(0.3초) 확인. 직접 '끄기'·밀어서 나가기는 예전처럼 끝냄
+  // 6.0: 읽기 화면이 위에 있으면 닫고(목록 화면이 다시 보일 때까지 0.2초마다 확인, 3번까지) 다음 일을 함
+  // 막 연 읽기 화면(10초 안)은 사용자가 읽는 중으로 보고 그대로 둠
+  toFront(next) {
+    if (!inDetailAt || Date.now() - inDetailAt < 10000) { next(); return }
+    let tries = 0
+    const step = () => {
+      if (!inDetailAt || tries >= 3) { next(); return }
+      tries++
+      try { router.back() } catch (e) {}
+      setTimeout(step, 200)
+    }
+    step()
+  },
+
   parkApp() {
+    browsing = false
     parks++
     this.releaseScreen()
     if (this.mode !== 'list') this.showList()
@@ -789,7 +808,12 @@ export default {
   releaseScreen() { try { brightness.setKeepScreenOn({ keepScreenOn: false }) } catch (e) {} },
 
   // 다른 화면(읽기 화면·시스템 팝업)에 가려지면 화면 켜 두기만 풂. 닫는 타이머는 그대로 돎
-  onHide() { hiddenAt = Date.now(); hides++; this.releaseScreen() },
+  onHide() {
+    hiddenAt = Date.now(); hides++
+    // 6.0: 화면이 꺼지거나 시계로 가면 '목록을 만지는 중'은 끝난 것 (읽기 화면으로 갈 때는 그대로)
+    if (!inDetailAt) browsing = false
+    this.releaseScreen()
+  },
 
   onDestroy() { this.releaseScreen(); app.terminate() },
 
