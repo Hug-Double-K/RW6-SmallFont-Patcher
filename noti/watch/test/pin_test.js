@@ -4,11 +4,12 @@ const src = fs.readFileSync(process.argv[2], 'utf8')
 const dsrc = fs.readFileSync(process.argv[3], 'utf8')
 const cut = (s, a, b) => { const i = s.indexOf(a); const j = s.indexOf(b, i); if (i < 0 || j < 0) throw new Error('못 찾음 ' + a); return s.slice(i, j) }
 const top = cut(src, 'function pinKey(e)', 'let idxWaiters')
-const apply = cut(src, '  applyList() {', '  scrollToTop() {')
+const apply = cut(src, '  applyList() {', src.includes('  fillRest() {') ? '  // 목록이 보인 뒤' : '  scrollToTop() {')
+let FULL = [], FIRST = 999, restTimer = null, tAp = 0
 let PINS = {}, maxSave = 40, PIN_KEEP = 30, IDX = null, pinsSig = ''
 const fmtTime = (w) => w ? 'T' + w : ''
 eval(top.replace(/^function (\w+)/gm, 'var $1 = function $1'))
-const page = { alert: { fs: 26, group: true }, mode: 'x', report() {}, list: [] }
+const page = { alert: { fs: 26, group: true }, mode: 'x', report() {}, fillRest() {}, list: [] }
 eval('page.applyList = function ' + apply.trim().replace(/^applyList/, '').replace(/,\s*$/, ''))
 let reportTm = () => {}
 function msg(name, rk, b) { return { name, rk, uri: `internal://mass/rw6noti/${name}.json`, kind: 'text', a: '카톡', s: rk, b } }

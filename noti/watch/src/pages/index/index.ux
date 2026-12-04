@@ -120,6 +120,10 @@ const T0 = Date.now()
 let tInit = 0, tNone = 0, tSent = false
 let fromSeen = '', srcInfo = '', pgInfo = '' // 진단: 실행 주소 표시, 앱을 연 곳, 화면 정보
 let prebuilt = false, tPre = 0 // 목록을 미리 만들어 뒀는가, 그때의 시각
+// 6.1: 처음엔 첫 화면 카드만 그리고(FIRST), 나머지는 목록이 보인 뒤 조금씩 붙임 → 알림이 많아도 빨리 뜸
+const FIRST = 5, MORE = 6
+let FULL = [] // 전체 카드 (this.list 는 그중 앞부분일 수 있음)
+let restTimer = null, tAp = 0
 let how = '' // 첫 화면이 무엇으로 정해졌나: N(폰의 없음 답) / T(0.7초 지남) / A(알림 도착)
 let closeTimer = null // 도착 화면을 닫는 타이머 (한 번에 하나만)
 let arrivedAt = 0 // 마지막 알림이 도착한 시각
@@ -181,7 +185,7 @@ function reportTm() {
   setTimeout(() => {
     const tDrawn = Date.now()
     const clean = (x) => String(x || '').replace(/"/g, "'").replace(/\\/g, '/').substr(0, 80)
-    const msg = `${tInit - T0},${tNone ? tNone - T0 : 0},${tList - T0},${tDrawn - T0},${(IDX || []).length},${how} pre=${tPre ? tPre - T0 : 0} from=${clean(fromSeen)} src=${clean(srcInfo)} pg=${clean(pgInfo)} ka=${clean(ka.text())}`
+    const msg = `${tInit - T0},${tNone ? tNone - T0 : 0},${tList - T0},${tDrawn - T0},${(IDX || []).length},${how} pre=${tPre ? tPre - T0 : 0} ap=${tAp} c=${FULL.length} from=${clean(fromSeen)} src=${clean(srcInfo)} pg=${clean(pgInfo)} ka=${clean(ka.text())}`
     setTimeout(() => { try { if (conn) conn.send({ data: { tm: msg } }) } catch (e) {} }, Math.max(0, 1500 - (tDrawn - T0)))
   }, 0)
 }
@@ -435,7 +439,7 @@ export default {
     if (waitTimer) { clearTimeout(waitTimer); waitTimer = null }
     this.mode = 'list'
     // 5.3: 기다리는 동안 미리 만들어 둔 목록이 있으면 보이기만 함 (다시 만들면 또 0.4초)
-    if (prebuilt) { prebuilt = false; reportTm(); return }
+    if (prebuilt) { prebuilt = false; reportTm(); this.fillRest(); return }
     // 미리 읽어 둔 게 있으면 파일을 다시 읽지 않고 바로 그림 (4.9: 고정 목록도 이미 읽었으면 다시 안 읽음)
     const go = () => { if (IDX) this.applyList(); else this.idxLoad(() => this.applyList()) }
     if (pinsLoaded) go(); else this.pinsLoad(go)
@@ -638,10 +642,10 @@ export default {
       const now = {}
       IDX.forEach((e) => { now[e.uri] = true })
       const have = {}
-      self.list.forEach((li) => { li.items.forEach((u) => { have[u] = true }) })
-      if (self.list.length && IDX.every((e) => have[e.uri])) {
+      FULL.forEach((li) => { li.items.forEach((u) => { have[u] = true }) })
+      if (FULL.length && IDX.every((e) => have[e.uri])) {
         let full = false
-        self.list.forEach((li) => {
+        FULL.forEach((li) => {
           const left = li.items.filter((u) => now[u])
           if (!left.length) li.gone = true
           else if (!now[li.uri]) full = true // 카드에 보이던 가장 최근 메시지가 지워짐 → 카드를 새로 그림
@@ -651,11 +655,13 @@ export default {
         self.notis = IDX.length
         if (!self.notis) self.deleteOn = false
         self.report()
+        if (self.mode === 'list') self.fillRest()
       } else self.applyList()
     }))
   },
 
   applyList() {
+    const tA0 = Date.now()
     // 목록의 보낸 사람 글자는 24px → 폰이 글자 크기(fs)로 그린 그림도 같은 비율로 줄여 표시
     const r = 24 / (this.alert.fs || 26)
     const group = this.alert.group !== false
@@ -677,11 +683,28 @@ export default {
     // 고정한 것을 맨 위로 (나중에 고정한 것이 더 위), 나머지는 받은 순서 그대로
     const pinned = out.filter((li) => li.pin).sort((a, b) => (PINS[b.pk] || 0) - (PINS[a.pk] || 0))
     pinsSig = JSON.stringify(PINS)
-    this.list = pinned.concat(out.filter((li) => !li.pin))
+    FULL = pinned.concat(out.filter((li) => !li.pin))
+    if (restTimer) { clearTimeout(restTimer); restTimer = null }
+    this.list = FULL.length > FIRST ? FULL.slice(0, FIRST) : FULL.slice()
+    tAp = Date.now() - tA0
     this.notis = (IDX || []).length // 개수는 늘 '메시지 수' (카드 수가 아님)
     this.loaded = true
     this.report()
-    if (this.mode === 'list') reportTm()
+    if (this.mode === 'list') { reportTm(); this.fillRest() }
+  },
+
+  // 목록이 보인 뒤 나머지 카드를 MORE 장씩 붙임 (첫 화면 그리기와 겹치지 않게 조금 뒤에)
+  fillRest() {
+    if (restTimer) { clearTimeout(restTimer); restTimer = null }
+    const step = () => {
+      restTimer = null
+      if (this.mode !== 'list') return
+      const n = this.list.length
+      if (n >= FULL.length) return
+      FULL.slice(n, n + MORE).forEach((li) => this.list.push(li))
+      if (this.list.length < FULL.length) restTimer = setTimeout(step, 120)
+    }
+    if (this.list.length < FULL.length) restTimer = setTimeout(step, 250)
   },
 
   scrollToTop() {
@@ -697,11 +720,13 @@ export default {
   },
 
   deleteAll() {
-    this.list.forEach((li) => li.items.forEach((u) => this.removeFile({ uri: u })))
+    FULL.forEach((li) => li.items.forEach((u) => this.removeFile({ uri: u })))
     IDX = []
     this.idxSave()
     PINS = {}
     this.pinsSave()
+    if (restTimer) { clearTimeout(restTimer); restTimer = null }
+    FULL = []
     this.list = []
     this.notis = 0
     this.deleteOn = false
