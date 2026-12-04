@@ -1,4 +1,4 @@
-🔷 [12-04 17:12:54] [toolkit]: start build:  {
+🔷 [12-04 17:39:21] [toolkit]: start build:  {
   "projectPath": "/home/runner/work/RW6-SmallFont-Patcher/RW6-SmallFont-Patcher/memo/watch",
   "options": {
     "enableJsc": false,
@@ -15,24 +15,24 @@
   "arch": "x64",
   "toolkit": "2.0.3"
 }
-🔷 [12-04 17:12:54] [toolkit]: FollowWork: Create a soft link to the node_modules folder start
-🔷 [12-04 17:12:54] [toolkit]: FollowWork: Create a soft link to the node_modules folder end
-🔷 [12-04 17:12:54] [toolkit]: FollowWork: Compile the project using webpack start
-🔷 [12-04 17:12:55] [toolkit]: webpack complete
-🔷 [12-04 17:12:55] [toolkit]: FollowWork: Compile the project using webpack end
-🔷 [12-04 17:12:55] [toolkit]: FollowWork: Copy resource files start
-🔷 [12-04 17:12:55] [toolkit]: FollowWork: Copy resource files end
-🔷 [12-04 17:12:55] [toolkit]: FollowWork: Generate jsc bytecode start
-🔷 [12-04 17:12:55] [toolkit]: FollowWork: Generate jsc bytecode end
-🔷 [12-04 17:12:55] [toolkit]: FollowWork: Generate protobuf json start
-🔷 [12-04 17:12:55] [toolkit]: FollowWork: Generate protobuf json end
-🔷 [12-04 17:12:55] [toolkit]: FollowWork: Package the project into an RPK file start
-🔷 [12-04 17:12:55] [toolkit]: privatekeyPath is  /home/runner/work/RW6-SmallFont-Patcher/RW6-SmallFont-Patcher/memo/.temp_watch/sign/private.pem 
+🔷 [12-04 17:39:21] [toolkit]: FollowWork: Create a soft link to the node_modules folder start
+🔷 [12-04 17:39:21] [toolkit]: FollowWork: Create a soft link to the node_modules folder end
+🔷 [12-04 17:39:21] [toolkit]: FollowWork: Compile the project using webpack start
+🔷 [12-04 17:39:21] [toolkit]: webpack complete
+🔷 [12-04 17:39:21] [toolkit]: FollowWork: Compile the project using webpack end
+🔷 [12-04 17:39:21] [toolkit]: FollowWork: Copy resource files start
+🔷 [12-04 17:39:21] [toolkit]: FollowWork: Copy resource files end
+🔷 [12-04 17:39:21] [toolkit]: FollowWork: Generate jsc bytecode start
+🔷 [12-04 17:39:21] [toolkit]: FollowWork: Generate jsc bytecode end
+🔷 [12-04 17:39:21] [toolkit]: FollowWork: Generate protobuf json start
+🔷 [12-04 17:39:21] [toolkit]: FollowWork: Generate protobuf json end
+🔷 [12-04 17:39:21] [toolkit]: FollowWork: Package the project into an RPK file start
+🔷 [12-04 17:39:21] [toolkit]: privatekeyPath is  /home/runner/work/RW6-SmallFont-Patcher/RW6-SmallFont-Patcher/memo/.temp_watch/sign/private.pem 
 certificatePath is  /home/runner/work/RW6-SmallFont-Patcher/RW6-SmallFont-Patcher/memo/.temp_watch/sign/certificate.pem
-✅ [12-04 17:12:55] [toolkit]: Project build and generate files：io.github.hugdoublek.rw6memo.release.1.8.rpk
-🔷 [12-04 17:12:55] [toolkit]: FollowWork: Package the project into an RPK file end
-🔷 [12-04 17:12:55] [toolkit]: FollowWork: Generate diff json start
-🔷 [12-04 17:12:55] [toolkit]: FollowWork: Generate diff json end
-🔷 [12-04 17:12:55] [toolkit]: FollowWork: Migrate temporary project start
-🔷 [12-04 17:12:55] [toolkit]: FollowWork: Migrate temporary project end
-✅ [12-04 17:12:55] [toolkit]: build success: 539ms
+✅ [12-04 17:39:21] [toolkit]: Project build and generate files：io.github.hugdoublek.rw6memo.release.1.8.rpk
+🔷 [12-04 17:39:21] [toolkit]: FollowWork: Package the project into an RPK file end
+🔷 [12-04 17:39:21] [toolkit]: FollowWork: Generate diff json start
+🔷 [12-04 17:39:21] [toolkit]: FollowWork: Generate diff json end
+🔷 [12-04 17:39:21] [toolkit]: FollowWork: Migrate temporary project start
+🔷 [12-04 17:39:21] [toolkit]: FollowWork: Migrate temporary project end
+✅ [12-04 17:39:21] [toolkit]: build success: 466ms
