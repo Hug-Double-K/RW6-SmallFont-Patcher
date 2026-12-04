@@ -126,6 +126,7 @@ let prebuilt = false, tPre = 0 // 목록을 미리 만들어 뒀는가, 그때�
 const FIRST = 5, MORE = 6
 let FULL = [] // 전체 카드 (this.list 는 그중 앞부분일 수 있음)
 let restTimer = null, tAp = 0
+let frLog = '' // 6.4 진단: 나머지 카드를 붙일 때 걸린 시간 'ms/장수' (그리기가 카드 수에 달렸는지 보려고)
 let how = '' // 첫 화면이 무엇으로 정해졌나: N(폰의 없음 답) / T(0.7초 지남) / A(알림 도착)
 let closeTimer = null // 도착 화면을 닫는 타이머 (한 번에 하나만)
 let arrivedAt = 0 // 마지막 알림이 도착한 시각
@@ -187,8 +188,8 @@ function reportTm() {
   setTimeout(() => {
     const tDrawn = Date.now()
     const clean = (x) => String(x || '').replace(/"/g, "'").replace(/\\/g, '/').substr(0, 80)
-    const msg = `${tInit - T0},${tNone ? tNone - T0 : 0},${tList - T0},${tDrawn - T0},${(IDX || []).length},${how} pre=${tPre ? tPre - T0 : 0} ap=${tAp} c=${FULL.length} from=${clean(fromSeen)} src=${clean(srcInfo)} pg=${clean(pgInfo)} ka=${clean(ka.text())}`
-    setTimeout(() => { try { if (conn) conn.send({ data: { tm: msg } }) } catch (e) {} }, Math.max(0, 1500 - (tDrawn - T0)))
+    const mk = () => `${tInit - T0},${tNone ? tNone - T0 : 0},${tList - T0},${tDrawn - T0},${(IDX || []).length},${how} pre=${tPre ? tPre - T0 : 0} ap=${tAp} c=${FULL.length} from=${clean(fromSeen)} src=${clean(srcInfo)} pg=${clean(pgInfo)} fr=${frLog} ka=${clean(ka.text())}`
+    setTimeout(() => { try { if (conn) conn.send({ data: { tm: mk() } }) } catch (e) {} }, Math.max(0, 1500 - (tDrawn - T0)))
   }, 0)
 }
 
@@ -692,7 +693,9 @@ export default {
       if (this.mode !== 'list') return
       const n = this.list.length
       if (n >= FULL.length) return
+      const f0 = Date.now(), add = Math.min(MORE, FULL.length - n)
       FULL.slice(n, n + MORE).forEach((li) => this.list.push(li))
+      if (frLog.length < 24) setTimeout(() => { frLog += `${frLog ? '+' : ''}${Date.now() - f0}/${add}` }, 0)
       if (this.list.length < FULL.length) restTimer = setTimeout(step, 120)
     }
     if (this.list.length < FULL.length) restTimer = setTimeout(step, 250)

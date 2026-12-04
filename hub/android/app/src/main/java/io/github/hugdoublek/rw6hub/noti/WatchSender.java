@@ -90,7 +90,9 @@ public final class WatchSender {
     private static final long[] IMG_RETRY = {1500, 7000, 12000};
     private static final java.util.Map<String, Runnable> ACK = new java.util.concurrent.ConcurrentHashMap<>();
     /** 워치가 확인 응답을 보낸 적이 있는지 (지원되는 걸 확인하면 중복 전송을 줄임) */
-    private static volatile boolean ackSeen = false;
+    // 0.115: 처음부터 true — 워치 앱은 늘 받음 확인을 보냄. false 로 시작하면 폰 앱이 새로 켜진 뒤 첫 알림이
+    // 첫 전송 '성공'만으로 끝난 것으로 처리돼(기다리던 전송이 지워짐) 워치 앱이 켜지는 순간에 못 보내고 1.5초쯤 늦었음
+    private static volatile boolean ackSeen = true;
     /** 확인 결과를 기록에 남길 곳 (NotiListener가 설정) */
     static volatile Result ackLog = null;
 
