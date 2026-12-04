@@ -1,0 +1,882 @@
+<template>
+  <div class="main">
+    <!-- 도착 화면: 폰이 보낸 알림만 바로 보여줌 (목록·빈 화면을 먼저 보여주지 않음) -->
+    <div if="{{ mode === 'arrive' }}" class="arrive" @touchstart="touched">
+      <scroll style="flex-direction: column; width: 100%; flex: 1" scroll-y="{{ true }}">
+        <image if="{{ cur.img }}" src="{{ cur.img }}" style="width: 100%; margin-top: 28px" @click="openCur" />
+        <div if="{{ !cur.img }}" class="tview" @click="openCur">
+          <div class="t-row">
+            <image if="{{ cur.icon }}" src="{{ cur.icon }}" class="t-icon" />
+            <image if="{{ cur.hf }}" src="{{ cur.hf }}" style="width: {{ cur.hw }}px; height: {{ cur.hh }}px" />
+            <text if="{{ !cur.hf }}" class="t-app">{{ cur.app }}</text>
+          </div>
+          <image if="{{ cur.sf }}" src="{{ cur.sf }}" style="width: {{ cur.sw }}px; height: {{ cur.sh }}px; margin-top: 6px" />
+          <text if="{{ !cur.sf }}" class="t-snd" style="font-size: {{ alert.fs || 26 }}px">{{ cur.sender }}</text>
+          <image if="{{ cur.e }}" src="{{ cur.e }}" style="width: {{ cur.ew }}px; height: {{ cur.eh }}px; margin-top: 6px" />
+          <div for="(i, p) in cur.parts" class="seg">
+            <text if="{{ !p.img }}" style="width: 100%; font-size: {{ alert.fs || 26 }}px; color: #eeeeee; margin-top: 4px">{{ p.t }}</text>
+            <image if="{{ p.img }}" src="{{ p.img }}" style="width: {{ p.w }}px; height: {{ p.h }}px; margin-top: 4px" />
+          </div>
+          <text if="{{ cur.pending }}" class="t-app" style="margin-top: 10px">사진 받는 중…</text>
+        </div>
+      </scroll>
+      <text class="btn off" @click="arriveOff">끄기</text>
+    </div>
+
+    <!-- 목록: 직접 열었을 때 -->
+    <!-- 5.3: 폰의 답을 기다리는 동안(검은 화면) 목록을 숨긴 채 미리 만들어 둠(pre) → 답이 오면 보이기만 함 -->
+    <div if="{{ mode === 'list' || pre }}" show="{{ mode === 'list' }}" class="arrive" @touchstart="listTouch">
+      <div class="head">
+        <div class="head-hit" @click="deleteToggle">
+          <text class="head-pill {{ notis ? 'head-pill-on' : '' }}">{{ notis ? (deleteOn ? "X" : "-") : "" }}</text>
+        </div>
+        <text class="head-title" @click="scrollToTop">알림 {{ notis }}</text>
+        <div class="head-hit"></div>
+      </div>
+      <!-- list = 화면에 보이는 칸만 그림 (사진이 많이 쌓여도 빨리 뜸) -->
+      <text class="btn danger" if="{{ deleteOn && notis }}" @click="deleteAll">모두 지우기</text>
+      <text class="empty" if="{{ loaded && !notis }}">수신된 알림이 없습니다.</text>
+      <list id="list" style="width: 100%; flex: 1" if="{{ notis }}">
+        <list-item type="{{ li.kind === 'img' ? 'img' : (li.e ? 'emo' : 'text') }}" for="(i, li) in list" class="card" show="{{ !li.gone }}">
+          <text class="btn danger" if="{{ deleteOn }}" @click="deleteOne(li, i)">지우기</text>
+          <text if="{{ li.kind === 'img' && li.pin }}" class="t-pin" style="margin: 0 0 4px 14px">고정</text>
+          <text if="{{ li.kind === 'img' && li.badge }}" class="t-app" style="margin: 0 0 4px 14px">{{ li.al }} · {{ li.badge }}</text>
+          <image if="{{ li.kind === 'img' }}" src="{{ li.uri }}" style="width: 100%" @click="openPopup(li)" />
+          <div if="{{ li.kind === 'text' }}" class="tcard" @click="openPopup(li)">
+            <div class="t-row">
+              <image if="{{ li.icon }}" src="{{ li.icon }}" class="t-icon" />
+              <image if="{{ li.hf }}" src="{{ li.hf }}" style="width: {{ li.hw }}px; height: {{ li.hh }}px" />
+              <text if="{{ li.hf && li.tm }}" class="t-app" style="margin-left: 8px">{{ li.tm }}</text>
+              <text if="{{ !li.hf }}" class="t-app" style="flex: 1">{{ li.al }}</text>
+              <text if="{{ li.pin }}" class="t-pin">고정</text>
+              <text class="t-badge">{{ li.badge }}</text>
+            </div>
+            <image if="{{ li.sf }}" src="{{ li.sf }}" style="width: {{ li.sw }}px; height: {{ li.sh }}px; margin-top: 6px" />
+            <text if="{{ !li.sf }}" class="t-snd">{{ li.s }}</text>
+            <image if="{{ li.e }}" src="{{ li.e }}" style="width: {{ li.ew }}px; height: {{ li.eh }}px; margin-top: 4px" />
+            <text if="{{ !li.e }}" class="t-body">{{ li.b }}</text>
+          </div>
+        </list-item>
+      </list>
+      <text if="{{ status }}" style="font-size: 20px; color: #888888; margin-top: 10px">{{ status }}</text>
+    </div>
+  </div>
+</template>
+
+<script>
+import app from '@system.app'
+import file from '@system.file'
+import storage from '@system.storage'
+import interconnect from '@system.interconnect'
+import router from '@system.router'
+import vibrator from '@system.vibrator'
+import brightness from '@system.brightness'
+import ka from '../../common/ka.js'
+
+const DIR = 'internal://mass/rw6noti'
+const ICONS = 'internal://mass/rw6noti_icons'
+// 목록 미리보기 모음 (파일을 하나하나 열지 않고 이것 하나로 목록을 바로 그림)
+const META = 'internal://mass/rw6noti_meta'
+const INDEX = `${META}/index.json`
+let IDX = null // [{ name, kind, uri, a, s, b, icon }] 최신이 앞
+// 고정한 알림: { 고정 키: 고정한 시각 }. 고정 키 = 대화방 키(rk), 없으면 '#이름'. 읽기 화면의 '고정' 버튼이 바꿈
+const PINF = `${META}/pins.json`
+const PIN_KEEP = 30 // 고정한 메시지는 '최대 보관' 수와 따로 이만큼까지 남김
+let PINS = {}
+let pinsLoaded = false
+let pinsSig = ''
+// 5.6(사용자 요청): 고정은 '그 메시지 하나'. 키 = 'm:' + 알림 이름(받은 시각 13자리).
+// (5.5까지는 대화방 키 rk 라서 그 사람이 보낸 메시지가 모두 고정됐음 → pinsMigrate 가 옛 키를 그 대화의 최근 메시지 하나로 바꿈)
+function pinKey(e) { return `m:${e.name}` }
+function isPinned(e) { return !!PINS[pinKey(e)] }
+function legacyKey(e) { return e.rk || `#${e.name}` }
+function pinsMigrate(list) {
+  let changed = false
+  Object.keys(PINS).forEach((k) => {
+    if (k.indexOf('m:') === 0) return
+    const hit = (list || []).find((e) => legacyKey(e) === k) // 최신이 앞 → 그 대화의 가장 최근 메시지
+    if (hit && !PINS[pinKey(hit)]) PINS[pinKey(hit)] = PINS[k]
+    delete PINS[k]
+    changed = true
+  })
+  return changed
+}
+// 보관할 알림: 고정 안 한 것은 최신 maxSave개, 고정한 것은 따로 최신 PIN_KEEP개 (최신이 앞)
+function keepList(list) {
+  let free = 0, pinned = 0
+  return list.filter((e) => (isPinned(e) ? pinned++ < PIN_KEEP : free++ < maxSave))
+}
+let idxWaiters = []
+let saving = false
+let saveAgain = false
+let saveDone = []
+let maxSave = 40  // 폰에서 설정(20~80). 설정이 오기 전 기본 40
+// 앱을 연 뒤 이 시간 안에 폰에서 알림이 오면 목록 없이 그 알림만 보여줌
+const WAIT_MS = 700
+let conn = null
+let waitTimer = null
+// 켜지는 데 걸린 시간 재기 (폰 기록에 남김): 스크립트 시작 / 화면 준비 / 폰의 '없음' 답 / 목록 그림
+const T0 = Date.now()
+let tInit = 0, tNone = 0, tSent = false
+let fromSeen = '', srcInfo = '', pgInfo = '' // 진단: 실행 주소 표시, 앱을 연 곳, 화면 정보
+// 6.2: 폰이 알림 때문에 열 때는 '/pages/arrive'(이 파일과 같은 내용의 다른 화면)로 엶 → 켜지는 순간 누가 열었는지 앎
+//  - arrive 화면으로 켜짐 = 폰이 알림 때문에 엶 → 알림을 기다림 + 'aOK' 적음(이 워치는 화면 주소가 먹힘)
+//  - index 화면으로 켜짐 + aOK 있음 = 사용자가 직접 누름 → 폰 답을 기다리지 않고 바로 목록(끝 글자 P)
+//  - aOK 없음(아직 확인 전) = 예전처럼 폰 답(N/A)이나 0.7초를 기다림
+let viaArrive = false, depth0 = 0, extra = false
+let prebuilt = false, tPre = 0 // 목록을 미리 만들어 뒀는가, 그때의 시각
+// 6.1: 처음엔 첫 화면 카드만 그리고(FIRST), 나머지는 목록이 보인 뒤 조금씩 붙임 → 알림이 많아도 빨리 뜸
+const FIRST = 5, MORE = 6
+let FULL = [] // 전체 카드 (this.list 는 그중 앞부분일 수 있음)
+let restTimer = null, tAp = 0
+let how = '' // 첫 화면이 무엇으로 정해졌나: N(폰의 없음 답) / T(0.7초 지남) / A(알림 도착)
+let closeTimer = null // 도착 화면을 닫는 타이머 (한 번에 하나만)
+let arrivedAt = 0 // 마지막 알림이 도착한 시각
+let shownOnce = false
+let browsing = false // 목록을 직접 만지며 보는 중 (그동안엔 새 알림이 와도 화면을 바꾸거나 앱을 닫지 않음)
+let inDetailAt = 0 // 읽기 화면을 연 시각 (0 = 안 열림). 읽는 동안엔 앱을 자동으로 닫지 않음
+let needS = false // 저장된 설정이 없어 폰에 요청한 상태
+// 5.9 시험: 앱이 뒤로 가도 살아 있는지 (켜진 횟수·숨은 시각을 폰 기록으로)
+let hiddenAt = 0, hides = 0, parks = 0
+// 읽기 화면을 연 지 3분 안일 때만 '읽는 중'으로 봄 (열어 둔 채 화면이 꺼져 계속 남는 경우 대비)
+function reading() { return inDetailAt > 0 && Date.now() - inDetailAt < 180000 }
+let gotSetting = false // 이번에 폰에서 설정을 받았는지 (받았으면 저장돼 있던 옛 설정으로 덮지 않음)
+let quietTimer = null // 방해금지 중 받은 뒤 앱 닫기
+const receiving = {}
+const done = {} // 이미 처리한 것 (폰이 같은 글을 여러 번 보내므로)
+
+// 빠른 Base64 해독
+const LOOK = new Uint8Array(128)
+'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'.split('').forEach((c, i) => { LOOK[c.charCodeAt(0)] = i })
+
+function split(body) {
+  const out = []
+  let cur = ''
+  body.split('\n').forEach((line) => {
+    while (line.length > 300) { if (cur) { out.push(cur); cur = '' } out.push(line.substr(0, 300)); line = line.substr(300) }
+    if (cur && cur.length + line.length + 1 > 300) { out.push(cur); cur = line } else cur = cur ? `${cur}\n${line}` : line
+  })
+  if (cur) out.push(cur)
+  return out
+}
+
+// 글 → 표시 조각 [{t}] / 이모지 조각 포함 [{t} | {img, w, h}]
+function toParts(body, sg) {
+  if (!sg) return split(body).map((t) => ({ t, img: '', w: 0, h: 0 }))
+  const out = []
+  sg.forEach((g) => {
+    if (g.f) out.push({ t: '', img: g.f, w: g.w, h: g.h })
+    else split(g.t || '').forEach((t) => out.push({ t, img: '', w: 0, h: 0 }))
+  })
+  return out
+}
+
+// 받은 시각: 오늘이면 '14:05', 다른 날이면 '11/10 14:05'
+function fmtTime(w) {
+  if (!w) return ''
+  const t = new Date(w), n = new Date()
+  const hm = `${t.getHours()}:${String(t.getMinutes()).padStart(2, '0')}`
+  const today = t.getFullYear() === n.getFullYear() && t.getMonth() === n.getMonth() && t.getDate() === n.getDate()
+  return today ? hm : `${t.getMonth() + 1}/${t.getDate()} ${hm}`
+}
+
+// 같은 대화방 키: 앱 + (단톡방 이름 또는 1:1 상대)
+// 켜진 시간 보고 (한 번만): 준비,없음 답,첫 화면 정함,그린 뒤 (스크립트 시작부터 ms; 0 = 없었음),알림 수,첫 화면을 정한 것(N 폰의 없음 답/T 시간 지남/A 알림 도착/P 표시 없음=직접 누름)
+// 뒤에 진단: from=실행 주소 표시, src=앱을 연 곳, pg=화면 정보. 폰으로는 시작 1.5초 뒤에 보냄(그 전엔 워치→폰 길이 안 열려 있음)
+function reportTm() {
+  if (tSent) return
+  tSent = true
+  const tList = Date.now()
+  setTimeout(() => {
+    const tDrawn = Date.now()
+    const clean = (x) => String(x || '').replace(/"/g, "'").replace(/\\/g, '/').substr(0, 80)
+    const msg = `${tInit - T0},${tNone ? tNone - T0 : 0},${tList - T0},${tDrawn - T0},${(IDX || []).length},${how} pre=${tPre ? tPre - T0 : 0} ap=${tAp} c=${FULL.length} from=${clean(fromSeen)} src=${clean(srcInfo)} pg=${clean(pgInfo)} d=${depth0} ka=${clean(ka.text())}`
+    setTimeout(() => { try { if (conn) conn.send({ data: { tm: msg } }) } catch (e) {} }, Math.max(0, 1500 - (tDrawn - T0)))
+  }, 0)
+}
+
+function roomKey(m) { return `${m.a || ''}|${m.c || m.s || ''}` }
+
+function preview(body) { return body.length > 120 ? body.substr(0, 120) + '…' : body }
+
+export default {
+  // 5.2: 폰이 알림 때문에 앱을 열 때 실행 주소에 붙이는 표시(/index?from=phone)를 받는 칸 (전달되는지는 기기에서 확인)
+  protected: { from: '' },
+  private: {
+    mode: 'wait', // wait(검은 화면) → arrive(알림) / list(목록)
+    pre: false, // 목록을 숨긴 채 미리 만들어 둠 (5.3)
+    cur: { name: '', img: '', icon: '', app: '', sender: '', parts: [], pending: false, e: '', ew: 0, eh: 0, sf: '', sw: 0, sh: 0, hf: '', hw: 0, hh: 0 },
+    list: [],
+    notis: 0,
+    loaded: false,
+    deleteOn: false,
+    status: '',
+    alert: { vibe: false, wake: false, fs: 26 },
+  },
+
+  onInit() {
+    const self = this
+    tInit = Date.now()
+    try { viaArrive = String((self.$page || {}).name || '').indexOf('arrive') >= 0 } catch (e) { viaArrive = false }
+    try { depth0 = router.getLength() } catch (e) { depth0 = 0 }
+    // 앱이 살아 있는데 폰이 arrive 화면으로 열어 그 위에 겹쳐 생긴 경우: 이 화면은 바로 물러나고, 밑의 살아 있는 화면이 알림을 받음
+    if (viaArrive && depth0 > 1) {
+      extra = true
+      try { interconnect.instance().send({ data: { lc: `알림 도착용 화면이 살아 있는 앱 위에 겹쳐 물러남 (화면 ${depth0}개)` } }) } catch (e) {}
+      setTimeout(() => { try { router.back() } catch (e) {} }, 0)
+      return
+    }
+    gotSetting = false
+    browsing = false
+    shownOnce = false
+    needS = false
+    inDetailAt = 0
+    conn = interconnect.instance()
+    conn.onmessage = (msg) => { self.onMsg(msg.data) }
+    storage.get({
+      key: 'alert',
+      success(v) {
+        if (gotSetting) return
+        try { if (v) { self.alert = JSON.parse(v); if (self.alert.maxSave >= 20) maxSave = Math.min(80, self.alert.maxSave) } else self.needSetting() } catch (e) { self.needSetting() }
+      },
+      fail() { self.needSetting() },
+    })
+    self.ready()
+    pinsLoaded = false
+    // 5.1: 검은 화면으로 잠깐 기다리되(폰이 알림을 띄우려고 연 것이면 목록이 깜빡 보이지 않게),
+    // 폰이 '보낼 알림 없음'(N)을 보내면 그 즉시 목록. 폰은 앱이 켜지는 순간(상태 물음)에 N 을 미리 보냄(Mi Manager 0.87부터).
+    // 그동안 파일을 미리 읽어 둠(한 번씩만). N 이 안 오면 예전처럼 0.7초 뒤 목록.
+    self.pinsLoad(() => self.idxLoad(() => {
+      // 5.3: 아직 기다리는 중이면 목록을 숨긴 채 미리 만들어 둠 (그리는 데 0.4~0.5초 — 기다리는 시간과 겹치게)
+      // 5.5(= 5.3 방식으로 확정, 사용자 선택 2026-11-28): 아직 기다리는 중이면 목록을 숨긴 채 미리 만들어 둠
+      // → 폰의 '없음' 답이 오면 보이기만 함. 알림 때문에 열린 경우엔 목록이 보이지 않고 도착 화면만 뜸.
+      if (self.mode === 'wait' && !how) { self.applyList(); prebuilt = true; tPre = Date.now(); self.pre = true }
+    }))
+    waitTimer = setTimeout(() => { if (self.mode === 'wait') { if (!how) how = 'T'; self.showList() } }, WAIT_MS)
+    // 6.2: 누가 열었는지는 화면 이름(viaArrive)으로 가림 — 맨 위 설명 참고
+    try { fromSeen = String(self.from || '') } catch (e) { fromSeen = '' }
+    try { srcInfo = JSON.stringify((app.getInfo() || {}).source || '') } catch (e) { srcInfo = 'err' }
+    try { pgInfo = String((self.$page || {}).name) + '|' + String((self.$page || {}).path) + '|' + JSON.stringify((self.$page || {}).query || '') } catch (e) { pgInfo = 'err' }
+    if (viaArrive) {
+      if (waitTimer) clearTimeout(waitTimer)
+      waitTimer = setTimeout(() => { if (self.mode === 'wait') { if (!how) how = 'T'; self.showList() } }, 3000)
+      storage.set({ key: 'aOK', value: '1' })
+    } else {
+      storage.get({
+        key: 'aOK',
+        success(v) { if (v === '1' && self.mode === 'wait' && !how) { how = 'P'; self.showList() } },
+      })
+    }
+  },
+
+  onShow() {
+    if (extra) return
+    // 5.9 시험: 다시 보일 때(앱이 살아 있었음) 폰 기록으로: 켜진 지·숨어 있던 시간·붙잡기 상태
+    if (shownOnce && hiddenAt) {
+      const back = inDetailAt > 0 ? '읽기 화면에서 돌아옴' : '다시 보임'
+      const lc = `${back}: 켜진 지 ${Math.round((Date.now() - T0) / 1000)}s, 숨어 있던 ${Math.round((Date.now() - hiddenAt) / 100) / 10}s, 숨은 횟수 ${hides}, 비켜 둔 횟수 ${parks}, 붙잡기 ${ka.text()}, 화면 ${this.mode}`
+      try { if (conn) conn.send({ data: { lc } }) } catch (e) {}
+    }
+    hiddenAt = 0
+    inDetailAt = 0
+    this.ready()
+    // 처음 뜰 때는 onInit 이 이미 읽고 있으므로 다시 읽지 않음 (5.0: 두 번 그리던 것 방지), 다른 화면에서 돌아올 때만 새로 읽음
+    if (shownOnce && this.mode === 'list') this.refreshList()
+    // 5.7: 읽기 화면이 잰 열기 시간을 폰 기록으로 (dt)
+    storage.get({ key: 'dtm', success(v) { if (v) { storage.delete({ key: 'dtm' }); try { if (conn) conn.send({ data: { dt: v } }) } catch (e) {} } } })
+    shownOnce = true
+  },
+
+  // 도착 화면에서 뒤로(스와이프) = 목록으로
+  // 도착 화면에서 왼쪽→오른쪽 스와이프 = 워치 메인 화면으로 (알림은 목록에 남음)
+  onBackPress() {
+    if (extra) return false
+    if (this.mode === 'arrive') { this.closeApp(); return true }
+    return false
+  },
+
+  // 폰에 "이 알림 받았어" → 폰이 더 보내지 않음
+  ack(name) {
+    try { if (conn) conn.send({ data: { ack: name } }) } catch (e) {}
+  },
+
+  ready() {
+    // 워치 앱 버전도 같이 알려 줌 (폰 앱이 버전이 다르면 알려 주도록)
+    let v = ''
+    try { v = app.getInfo().versionName || '' } catch (e) {}
+    try { if (conn) conn.send({ data: { ready: 1, v } }) } catch (e) {}
+  },
+
+  // 워치 앱을 새로 깔아 저장된 설정(진동·화면 켜기·글자 크기)이 없으면 폰에 다시 보내 달라고 함
+  needSetting() {
+    needS = true
+    try { if (conn && !gotSetting) conn.send({ data: { need: 1 } }) } catch (e) {}
+  },
+
+  onMsg(d) {
+    const self = this
+    try {
+      const k = d.substr(0, 1)
+      if (k === 'S') {
+        gotSetting = true
+        self.alert = { vibe: d.substr(1, 1) === '1', wake: d.substr(2, 1) === '1', fs: Number(d.substr(3, 2)) || 26, quiet: d.substr(5, 1) === '1',
+          wakeMs: Math.max(3000, Math.min(30000, (Number(d.substr(6, 3)) || 50) * 100)),
+          group: d.length > 9 ? d.substr(9, 1) !== '0' : true }
+        const ms = d.length > 11 ? Number(d.substr(10, 2)) : 0
+        if (ms >= 20) maxSave = Math.min(80, ms)
+        self.alert.maxSave = maxSave
+        if (self.mode === 'list') { self.applyList(); self.trim() }
+        storage.set({ key: 'alert', value: JSON.stringify(self.alert) })
+        return
+      }
+      if (k === 'Q') { self.ready(); return }
+      // 폰: 보낼 알림 없음 → 기다리지 않고 바로 목록 (직접 열었을 때 빨리 뜨게)
+      // 폰: 곧 알림을 보냄(알림 때문에 앱을 연 것) → 목록을 띄우지 말고 더 기다림 (5.1; 3초 안에 안 오면 목록)
+      if (k === 'A') {
+        if (self.mode === 'wait') {
+          if (waitTimer) clearTimeout(waitTimer)
+          waitTimer = setTimeout(() => { if (self.mode === 'wait') { if (!how) how = 'T'; self.showList() } }, 3000)
+        }
+        return
+      }
+      if (k === 'N') { if (!tNone) tNone = Date.now(); if (self.mode === 'wait') { if (!how) how = 'N'; if (waitTimer) { clearTimeout(waitTimer); waitTimer = null } self.showList() } return }
+      // 카드 조각: C + 종류(t 글 / j JPEG / p PNG) + 번호(3) + 개수(3) + 이름(13) + 데이터
+      if (k !== 'C') return
+      const kind = { t: 'json', j: 'jpg', p: 'png' }[d.substr(1, 1)]
+      if (!kind) return
+      const offset = Number(d.substr(2, 3))
+      const count = Number(d.substr(5, 3))
+      const isEnd = offset === count - 1
+      // 설정 요청이 폰에 안 닿았을 수 있어, 알림이 올 때 한 번 더 요청
+      if (offset === 0 && needS && !gotSetting) self.needSetting()
+      const name = d.substr(8, 13)
+      const key = `${name}.${kind}`
+      if (done[key]) { if (isEnd) self.ack(name); return } // 이미 받은 것 → 받았다고 다시 알려줌
+      if (offset === 0 || !receiving[key]) receiving[key] = { data: '', next: 0 }
+      const r = receiving[key]
+      if (offset !== r.next) { delete receiving[key]; return } // 순서 어긋나면 버림 (폰이 다시 보냄)
+      r.data += d.substr(21)
+      r.next++
+      if (!isEnd) return
+      delete receiving[key]
+      done[key] = true
+      self.ack(name)
+      if (kind === 'json') self.gotText(name, r.data)
+      else self.gotImage(name, kind, r.data)
+    } catch (e) {
+      self.status = e + ''
+    }
+  },
+
+  // 글: 받은 내용을 메모리에서 바로 그림 (파일은 뒤에서 저장)
+  // 폰이 그려 보낸 그림 조각(이모지만 있는 메시지 e, 이모지 든 줄 sg, 보낸 사람 si, 윗줄 hi)은 파일로 저장한 뒤 한 번에 표시
+  gotText(name, json) {
+    const self = this
+    // 같은 이름의 사진이 이미 들어와 있으면 늦게 온 '사진' 자리 글은 무시 (사진 카드를 덮지 않게)
+    if (done[`${name}.jpg`] || done[`${name}.png`]) return
+    if (IDX && IDX.some((e) => e.name === name && e.kind === 'img')) return
+    let m
+    try { m = JSON.parse(json) } catch (e) { self.status = `알림 읽기 실패: ${e}`; return }
+    if (m.k && m.i) {
+      const ib = self.decode(m.i)
+      file.mkdir({ uri: ICONS, recursive: true, complete() { file.writeArrayBuffer({ uri: `${ICONS}/${m.k}.png`, buffer: ib }) } })
+      delete m.i
+    }
+    const jobs = []
+    const keep = (b64, uri) => { jobs.push({ uri, buf: self.decode(b64) }); return uri }
+    if (m.e) { m.ef = keep(m.e, `${META}/${name}.png`); delete m.e }
+    if (m.si) { m.sf = keep(m.si, `${META}/${name}_s.png`); delete m.si }
+    if (m.hi) { m.hf = keep(m.hi, `${META}/${name}_h.png`); delete m.hi }
+    if (m.sg) m.sg.forEach((g, k) => { if (g.i) { g.f = keep(g.i, `${META}/${name}_${k}.png`); delete g.i } })
+    const icon = m.k ? `${ICONS}/${m.k}.png` : ''
+    const appLine = m.c ? `${m.a} · ${m.c}` : (m.a || '')
+    const cur = {
+      name, img: '', icon, app: appLine, sender: m.s || '', parts: m.ef ? [] : toParts(m.b || '', m.sg), pending: !!m.p,
+      e: m.ef || '', ew: m.ew || 80, eh: m.eh || 80,
+      sf: m.sf || '', sw: m.siw || 0, sh: m.sih || 0, hf: m.hf || '', hw: m.hiw || 0, hh: m.hih || 0,
+    }
+    const showNow = () => {
+      // 그림 저장을 기다리는 사이 같은 이름의 사진이 먼저 떴거나, 더 새 알림이 떠 있으면 덮지 않음
+      if (done[`${name}.jpg`] || done[`${name}.png`]) return
+      if (self.mode === 'arrive' && self.cur.name && self.cur.name > name) return
+      // 6.0: 읽기 화면이 위에 남아 있으면(앱이 뒤에 살아 있던 경우) 닫고 새 알림을 보여 줌
+      self.toFront(() => {
+        if (!(self.mode === 'list' && browsing)) self.show(cur)
+        self.notifyArrival()
+      })
+    }
+    if (!jobs.length) showNow()
+    else {
+      file.mkdir({ uri: META, recursive: true, complete() {
+        Promise.all(jobs.map((j) => new Promise((res) => file.writeArrayBuffer({ uri: j.uri, buffer: j.buf, complete: res })))).then(showNow)
+      } })
+    }
+    file.writeText({ uri: `${DIR}/${name}.json`, text: JSON.stringify(m), complete() { self.trim() } })
+    self.idxPut({ name, kind: 'text', uri: `${DIR}/${name}.json`, a: appLine, s: m.s || '', b: preview(m.b || ''), icon, w: m.w || 0, rk: roomKey(m),
+      e: m.ef || '', ew: m.ew || 0, eh: m.eh || 0, sf: m.sf || '', sw: m.siw || 0, sh: m.sih || 0, hf: m.hf || '', hw: m.hiw || 0, hh: m.hih || 0 })
+  },
+
+  // 사진: 저장 후 표시. 먼저 온 같은 이름의 글 알림은 지우고 사진으로 바꿈
+  gotImage(name, ext, b64) {
+    const self = this
+    const uri = `${DIR}/${name}.${ext}`
+    file.writeArrayBuffer({
+      uri,
+      buffer: self.decode(b64),
+      success() {
+        const hadText = done[`${name}.json`]
+        try { file.delete({ uri: `${DIR}/${name}.json` }) } catch (e) {}
+        // 6.0: 목록으로 비켜 둔 앱(만지지 않은 목록)에 사진이 와도 도착 화면으로
+        if (self.mode !== 'list' || self.cur.name === name || !browsing) self.show({ name, img: uri, icon: '', app: '', sender: '', parts: [], pending: false, e: '', ew: 0, eh: 0, sf: '', sw: 0, sh: 0, hf: '', hw: 0, hh: 0 })
+        if (!hadText) self.notifyArrival()
+        else if (self.alert.quiet) self.quietClose() // 사진 저장이 끝난 뒤 닫히도록 다시 맞춤
+        else if (self.mode === 'arrive' && self.cur.name === name) self.armClose(self.showMs()) // 사진이 뜬 순간부터 다시 정한 시간
+        self.idxPut({ name, kind: 'img', uri, a: '', s: '', b: '', icon: '' })
+        if (self.mode === 'list') self.refreshList()
+        self.trim()
+      },
+      fail(e, c) { self.status = `저장 실패: ${c || e}` },
+    })
+  },
+
+  show(cur) {
+    if (waitTimer) { clearTimeout(waitTimer); waitTimer = null }
+    this.cur = cur
+    prebuilt = false // 새 알림이 왔으니 미리 만든 목록은 낡음 → 목록으로 갈 때 새로 만듦
+    if (!how) how = 'A'
+    this.mode = 'arrive'
+    reportTm()
+  },
+
+  showList() {
+    if (waitTimer) { clearTimeout(waitTimer); waitTimer = null }
+    this.mode = 'list'
+    // 5.3: 기다리는 동안 미리 만들어 둔 목록이 있으면 보이기만 함 (다시 만들면 또 0.4초)
+    if (prebuilt) { prebuilt = false; reportTm(); this.fillRest(); return }
+    // 미리 읽어 둔 게 있으면 파일을 다시 읽지 않고 바로 그림 (4.9: 고정 목록도 이미 읽었으면 다시 안 읽음)
+    const go = () => { if (IDX) this.applyList(); else this.idxLoad(() => this.applyList()) }
+    if (pinsLoaded) go(); else this.pinsLoad(go)
+  },
+
+  // 도착 화면에서 알림을 누르면 읽기 화면으로 ('끄기' = 지우고 앱 닫기, 뒤로 = 도착 화면)
+  // 도착 화면을 만지면 그때부터 다시 셈 (읽는 중이므로 최소 15초). 만져도 언젠가는 반드시 닫힘
+  touched() { if (this.mode === 'arrive' && closeTimer) this.armClose(Math.max(this.showMs(), 15000)) },
+
+  listTouch() { browsing = true },
+
+  openCur() {
+    const c = this.cur
+    if (!c.name) return
+    inDetailAt = Date.now()
+    const hit = (IDX || []).find((e) => e.name === c.name)
+    router.push({ uri: '/pages/detail', params: { uri: c.img || `${DIR}/${c.name}.json`, arrival: '1', pk: `m:${c.name}`, tt: String(inDetailAt), fsp: String(this.alert.fs || '') } })
+  },
+
+  // 도착 화면의 '끄기' = 이 알림 지우고 앱 닫기
+  arriveOff() {
+    const self = this
+    const n = this.cur.name
+    ;['json', 'jpg', 'png'].forEach((e) => { try { file.delete({ uri: `${DIR}/${n}.${e}` }) } catch (x) {} })
+    try { conn.send({ data: { del: 1 } }) } catch (x) {}
+    // 이 알림의 그림 조각(이모지·보낸 사람·윗줄)도 지운 뒤 닫기
+    const close = () => self.idxRemove((e) => e.name === n, () => { self.pinsClean(); self.closeApp() })
+    file.list({
+      uri: META,
+      success(md) {
+        md.fileList.forEach((f) => { if (f.uri.replace(/^.*\//, '').indexOf(n) === 0) { try { file.delete({ uri: f.uri }) } catch (x) {} } })
+        close()
+      },
+      fail: close,
+    })
+  },
+
+  // 오래된 알림 정리
+  trim() {
+    const self = this
+    // 고정 목록과 미리보기 모음을 읽은 뒤에 정리 (고정한 알림을 지우지 않게)
+    if (!pinsLoaded || !IDX) { self.pinsLoad(() => self.idxLoad(() => self.trimNow())); return }
+    self.trimNow()
+  },
+  trimNow() {
+    // 고정한 메시지 이름 (최신 PIN_KEEP개까지)
+    const pinnedNames = {}
+    let pc = 0
+    ;(IDX || []).forEach((e) => { if (isPinned(e) && pc++ < PIN_KEEP) pinnedNames[e.name] = true })
+    file.list({
+      uri: DIR,
+      success(data) {
+        const all = data.fileList.sort((a, b) => b.uri.localeCompare(a.uri))
+        const nameOf = (f) => f.uri.replace(/^.*\//, '').substr(0, 13)
+        const keepP = all.filter((f) => pinnedNames[nameOf(f)])
+        const rest = all.filter((f) => !pinnedNames[nameOf(f)])
+        rest.slice(maxSave).forEach((f) => { try { file.delete({ uri: f.uri }) } catch (e) {} })
+        const files = keepP.concat(rest.slice(0, maxSave))
+        // 남은 알림 이름(13자리) → 그에 딸린 그림 조각만 남기고 나머지 그림 조각은 지움
+        const alive = {}
+        let newest = ''
+        files.forEach((f) => { const n = nameOf(f); alive[n] = true; if (n > newest) newest = n })
+        file.list({
+          uri: META,
+          success(md) {
+            md.fileList.forEach((f) => {
+              const base = f.uri.replace(/^.*\//, '')
+              if (!/^\d{13}.*\.png$/.test(base)) return // index.json 등은 그대로
+              const n = base.substr(0, 13)
+              // 가장 최근 알림보다 새 것은 아직 저장 중일 수 있어 남김
+              if (!alive[n] && n < newest) { try { file.delete({ uri: f.uri }) } catch (e) {} }
+            })
+          },
+        })
+      },
+    })
+  },
+
+  // ---- 고정 ----
+  pinsLoad(cb) {
+    const self = this
+    file.readText({
+      uri: PINF,
+      success(r) {
+        try { PINS = JSON.parse(r.text) || {} } catch (e) { PINS = {} }
+        pinsLoaded = true
+        if (!Object.keys(PINS).some((k) => k.indexOf('m:') !== 0)) { if (cb) cb(); return }
+        self.idxLoad((list) => { if (pinsMigrate(list)) self.pinsSave(); if (cb) cb() })
+      },
+      fail() { PINS = {}; pinsLoaded = true; if (cb) cb() },
+    })
+  },
+  pinsSave() {
+    file.mkdir({ uri: META, recursive: true, complete() { file.writeText({ uri: PINF, text: JSON.stringify(PINS) }) } })
+  },
+  // 지워진 메시지의 고정은 풂
+  pinsClean() {
+    if (!pinsLoaded || !IDX) return
+    const live = {}
+    IDX.forEach((e) => { live[pinKey(e)] = true })
+    let changed = false
+    Object.keys(PINS).forEach((k) => { if (!live[k]) { delete PINS[k]; changed = true } })
+    if (changed) this.pinsSave()
+  },
+
+  // ---- 목록 미리보기 모음 ----
+  // 목록 읽기는 한 번에 하나만 (동시에 읽고 쓰다 목록이 비어 보이던 문제 방지)
+  idxLoad(cb) {
+    const self = this
+    if (IDX) { cb(IDX); return }
+    idxWaiters.push(cb)
+    if (idxWaiters.length > 1) return
+    const finish = (list) => { IDX = list; const w = idxWaiters; idxWaiters = []; w.forEach((f) => f(IDX)) }
+    file.readText({
+      uri: INDEX,
+      success(r) {
+        let list = null
+        try { list = JSON.parse(r.text) } catch (e) { list = null }
+        if (!Array.isArray(list)) { self.idxRebuild(finish); return }
+        if (list.length) { finish(list); return }
+        // 비어 있다는데 알림 파일이 남아 있으면 다시 만듦
+        file.list({ uri: DIR, success(d) { if (d.fileList.length) self.idxRebuild(finish); else finish(list) }, fail() { finish(list) } })
+      },
+      fail() { self.idxRebuild(finish) },
+    })
+  },
+  // 저장도 한 번에 하나씩, 마지막 내용으로
+  idxSave(done) {
+    if (done) saveDone.push(done)
+    if (saving) { saveAgain = true; return }
+    saving = true
+    const run = () => {
+      saveAgain = false
+      file.mkdir({ uri: META, recursive: true, complete() {
+        file.writeText({ uri: INDEX, text: JSON.stringify(IDX || []), complete() {
+          if (saveAgain) { run(); return }
+          saving = false
+          const d = saveDone; saveDone = []; d.forEach((f) => f())
+        } })
+      } })
+    }
+    run()
+  },
+  idxPut(e) {
+    const self = this
+    // 고정 목록을 아직 못 읽었으면 먼저 읽음 (고정한 알림이 보관 수에 밀려 빠지지 않게)
+    if (!pinsLoaded) { self.pinsLoad(() => self.idxPut(e)); return }
+    self.idxLoad((list) => {
+      const old = list.find((x) => x.name === e.name)
+      if (old && e.kind === 'img') { e.rk = e.rk || old.rk; e.a = e.a || old.a; e.s = e.s || old.s; e.w = e.w || old.w; e.icon = e.icon || old.icon }
+      // 다시 보낸 옛 알림도 제자리에 들어가게 이름(= 받은 시각) 순서로
+      IDX = keepList([e].concat(list.filter((x) => x.name !== e.name)).sort((a, b) => b.name.localeCompare(a.name)))
+      self.idxSave()
+      if (self.mode === 'list') self.applyList()
+    })
+  },
+  idxRemove(pred, done) {
+    const self = this
+    self.idxLoad((list) => { IDX = list.filter((x) => !pred(x)); self.idxSave(done) })
+  },
+  // 미리보기 모음이 없을 때(처음 한 번) 파일들을 읽어 만듦
+  idxRebuild(cb) {
+    const self = this
+    file.list({
+      uri: DIR,
+      success(data) {
+        const files = data.fileList.sort((a, b) => b.uri.localeCompare(a.uri))
+        const imgs = {}
+        files.forEach((f) => { if (f.uri.indexOf('.json') < 0) imgs[f.uri.replace(/\.[a-z]+$/, '')] = true })
+        const shown = files.filter((f) => !(f.uri.indexOf('.json') >= 0 && imgs[f.uri.replace(/\.json$/, '')])).slice(0, maxSave)
+        Promise.all(shown.map((f) => new Promise((res) => {
+          const name = f.uri.replace(/^.*\//, '').replace(/\.[a-z]+$/, '')
+          const e = { name, kind: f.uri.indexOf('.json') >= 0 ? 'text' : 'img', uri: f.uri, a: '', s: '', b: '', icon: '' }
+          if (e.kind !== 'text') { res(e); return }
+          file.readText({
+            uri: f.uri,
+            success(r) {
+              try {
+                const m = JSON.parse(r.text)
+                e.a = m.c ? `${m.a} · ${m.c}` : (m.a || ''); e.s = m.s || ''; e.b = preview(m.b || ''); e.w = m.w || 0; e.rk = roomKey(m)
+                if (m.k) e.icon = `${ICONS}/${m.k}.png`
+              } catch (x) {}
+              res(e)
+            },
+            fail() { res(e) },
+          })
+        }))).then((list) => { IDX = list; self.idxSave(); cb(IDX) })
+      },
+      fail() { IDX = []; cb(IDX) },
+    })
+  },
+
+  refreshList() {
+    const self = this
+    IDX = null // 상세 화면에서 지웠을 수 있으니 다시 읽음 (파일 하나라 빠름)
+    self.pinsLoad(() => self.idxLoad(() => {
+      // 읽기 화면에서 고정을 바꿨으면 순서가 달라지므로 새로 그림
+      if (JSON.stringify(PINS) !== pinsSig) { self.applyList(); return }
+      // 새 알림이 없고 지워진 것만 있으면 목록을 새로 그리지 않고 숨기기만 → 보던 위치 그대로
+      const now = {}
+      IDX.forEach((e) => { now[e.uri] = true })
+      const have = {}
+      FULL.forEach((li) => { li.items.forEach((u) => { have[u] = true }) })
+      if (FULL.length && IDX.every((e) => have[e.uri])) {
+        let full = false
+        FULL.forEach((li) => {
+          const left = li.items.filter((u) => now[u])
+          if (!left.length) li.gone = true
+          else if (!now[li.uri]) full = true // 카드에 보이던 가장 최근 메시지가 지워짐 → 카드를 새로 그림
+          else if (left.length !== li.cnt) { li.items = left; li.cnt = left.length; li.badge = li.cnt > 1 ? `${li.cnt}개` : '' }
+        })
+        if (full) { self.applyList(); return }
+        self.notis = IDX.length
+        if (!self.notis) self.deleteOn = false
+        self.report()
+        if (self.mode === 'list') self.fillRest()
+      } else self.applyList()
+    }))
+  },
+
+  applyList() {
+    const tA0 = Date.now()
+    // 목록의 보낸 사람 글자는 24px → 폰이 글자 크기(fs)로 그린 그림도 같은 비율로 줄여 표시
+    const r = 24 / (this.alert.fs || 26)
+    const group = this.alert.group !== false
+    const out = []
+    const byRoom = {}
+    ;(IDX || []).forEach((e) => {
+      // 같은 대화방은 가장 최근 것 카드 하나로 (묶기 끄면 하나씩)
+      const pin = isPinned(e)
+      const rk = pin ? pinKey(e) : (group && e.rk ? e.rk : `#${e.name}`) // 고정한 메시지는 대화에 안 묶고 따로 한 장
+      const g = byRoom[rk]
+      if (g) { g.cnt += 1; g.items.push(e.uri); g.badge = `${g.cnt}개`; return }
+      const li = { uri: e.uri, kind: e.kind, a: e.a, s: e.s, b: e.b, icon: e.icon, e: e.e || '', ew: e.ew || 0, eh: e.eh || 0,
+        tm: fmtTime(e.w), al: (e.a || '알림') + (e.w ? ` · ${fmtTime(e.w)}` : ''),
+        sf: e.sf || '', sw: Math.round((e.sw || 0) * r), sh: Math.round((e.sh || 0) * r), hf: e.hf || '', hw: e.hw || 0, hh: e.hh || 0,
+        rk: pin ? '' : rk, pk: pinKey(e), pin, cnt: 1, items: [e.uri], badge: '', gone: false }
+      byRoom[rk] = li
+      out.push(li)
+    })
+    // 고정한 것을 맨 위로 (나중에 고정한 것이 더 위), 나머지는 받은 순서 그대로
+    const pinned = out.filter((li) => li.pin).sort((a, b) => (PINS[b.pk] || 0) - (PINS[a.pk] || 0))
+    pinsSig = JSON.stringify(PINS)
+    FULL = pinned.concat(out.filter((li) => !li.pin))
+    if (restTimer) { clearTimeout(restTimer); restTimer = null }
+    this.list = FULL.length > FIRST ? FULL.slice(0, FIRST) : FULL.slice()
+    tAp = Date.now() - tA0
+    this.notis = (IDX || []).length // 개수는 늘 '메시지 수' (카드 수가 아님)
+    this.loaded = true
+    this.report()
+    if (this.mode === 'list') { reportTm(); this.fillRest() }
+  },
+
+  // 목록이 보인 뒤 나머지 카드를 MORE 장씩 붙임 (첫 화면 그리기와 겹치지 않게 조금 뒤에)
+  fillRest() {
+    if (restTimer) { clearTimeout(restTimer); restTimer = null }
+    const step = () => {
+      restTimer = null
+      if (this.mode !== 'list') return
+      const n = this.list.length
+      if (n >= FULL.length) return
+      FULL.slice(n, n + MORE).forEach((li) => this.list.push(li))
+      if (this.list.length < FULL.length) restTimer = setTimeout(step, 120)
+    }
+    if (this.list.length < FULL.length) restTimer = setTimeout(step, 250)
+  },
+
+  scrollToTop() {
+    const el = this.$element('list')
+    if (el) el.scrollTo({ index: 0 })
+  },
+
+  deleteToggle() { if (this.notis) this.deleteOn = !this.deleteOn },
+
+  // 남은 알림 개수를 폰에 알려줌 (워치 알림 목록의 'N건'에 사용)
+  report() {
+    try { if (conn) conn.send({ data: { n: this.notis } }) } catch (e) {}
+  },
+
+  deleteAll() {
+    FULL.forEach((li) => li.items.forEach((u) => this.removeFile({ uri: u })))
+    IDX = []
+    this.idxSave()
+    PINS = {}
+    this.pinsSave()
+    if (restTimer) { clearTimeout(restTimer); restTimer = null }
+    FULL = []
+    this.list = []
+    this.notis = 0
+    this.deleteOn = false
+    this.report()
+  },
+
+  // 지운 칸은 목록에서 빼지 않고 숨김 → 목록을 다시 그리지 않아 보던 위치 그대로
+  deleteOne(li, i) {
+    if (li.gone) return
+    const uris = {}
+    li.items.forEach((u) => { uris[u] = true; this.removeFile({ uri: u }) })
+    this.idxRemove((e) => uris[e.uri], () => this.pinsClean())
+    li.gone = true
+    this.notis = Math.max(0, this.notis - li.cnt)
+    if (!this.notis) this.deleteOn = false
+    this.report()
+  },
+
+  removeFile(li) {
+    try { file.delete({ uri: li.uri }) } catch (e) {}
+  },
+
+  openPopup(li) {
+    if (this.deleteOn) return
+    inDetailAt = Date.now()
+    const ex = { tt: String(inDetailAt), fsp: String(this.alert.fs || '') }
+    if (li.cnt > 1) router.push({ uri: '/pages/detail', params: Object.assign({ uri: li.uri, room: li.rk, arrival: '0', pk: li.pk }, ex) })
+    else router.push({ uri: '/pages/detail', params: Object.assign({ uri: li.uri, arrival: '0', pk: li.pk }, ex) })
+  },
+
+  // ---- 알림 도착 뒤 화면 켜기와 닫기 ----
+  // 원칙: 알림은 정한 시간(폰 앱 설정 3~30초, 기본 5초)만 보여 주고 반드시 닫는다.
+  //  · '화면 깨우기'가 켜져 있으면 그 시간 동안만 화면을 켜 둠. 꺼져 있어도 닫는 것은 똑같이 함
+  //  · 닫을 때는 화면 켜 두기를 먼저 풀고, 풀린 걸 확인한 뒤 앱을 끝냄 (화면이 켜진 채 남지 않게)
+  showMs() { return this.alert.wakeMs || 5000 },
+
+  notifyArrival() {
+    // 폰 방해금지 중: 진동·화면 켜기 없이 저장만 하고 곧 앱을 닫음 (목록을 보고 있을 땐 그대로)
+    if (this.alert.quiet) { this.quietClose(); return }
+    arrivedAt = Date.now()
+    if (this.alert.wake) {
+      try { brightness.setKeepScreenOn({ keepScreenOn: true }) } catch (e) {}
+    }
+    this.armClose(this.showMs())
+    if (this.alert.vibe) {
+      try { vibrator.vibrate({ mode: 'long' }) } catch (e) {}
+    }
+  },
+
+  armClose(ms) {
+    const self = this
+    if (closeTimer) clearTimeout(closeTimer)
+    closeTimer = setTimeout(() => { closeTimer = null; self.closeCheck() }, ms)
+  },
+
+  closeCheck() {
+    // 목록을 직접 보는 중: 앱은 그대로 두고 화면 켜 두기만 풂
+    if (this.mode !== 'arrive') { this.releaseScreen(); return }
+    // 읽기 화면을 보는 중(최대 3분): 화면 켜 두기만 풀고 나중에 다시 확인
+    if (reading()) { this.releaseScreen(); this.armClose(15000); return }
+    // 사진을 기다리는 중: 사진이 뜨면 그때부터 다시 셈 (최대 15초까지만 기다림)
+    if (this.cur.pending && Date.now() - arrivedAt < 15000) { this.armClose(1000); return }
+    this.parkApp()
+  },
+
+  // 5.9 시험: 자동으로 닫을 때 앱을 끝내지 않고 목록으로 바꿔 두기만 함 (화면은 워치 설정대로 꺼짐)
+  // → 다음 알림 때 앱을 처음부터 켜지 않아도 되는지(0.3초) 확인. 직접 '끄기'·밀어서 나가기는 예전처럼 끝냄
+  // 6.0: 읽기 화면이 위에 있으면 닫고(목록 화면이 다시 보일 때까지 0.2초마다 확인, 3번까지) 다음 일을 함
+  // 막 연 읽기 화면(10초 안)은 사용자가 읽는 중으로 보고 그대로 둠
+  toFront(next) {
+    if (!inDetailAt || Date.now() - inDetailAt < 10000) { next(); return }
+    let tries = 0
+    const step = () => {
+      if (!inDetailAt || tries >= 3) { next(); return }
+      tries++
+      try { router.back() } catch (e) {}
+      setTimeout(step, 200)
+    }
+    step()
+  },
+
+  parkApp() {
+    browsing = false
+    parks++
+    this.releaseScreen()
+    if (this.mode !== 'list') this.showList()
+  },
+
+  // 화면 켜 두기를 풀고 → 풀린 뒤 앱 종료 (응답이 없어도 0.3초 뒤엔 종료)
+  closeApp() {
+    let fin = false
+    const end = () => { if (!fin) { fin = true; app.terminate() } }
+    try { brightness.setKeepScreenOn({ keepScreenOn: false, complete: end }) } catch (e) {}
+    setTimeout(end, 300)
+  },
+
+  quietClose() {
+    if (this.mode === 'list') return
+    if (quietTimer) clearTimeout(quietTimer)
+    const wait = this.cur.pending ? 12000 : 1500
+    quietTimer = setTimeout(() => { if (this.mode !== 'list' && !reading()) this.parkApp() }, wait)
+  },
+
+  releaseScreen() { try { brightness.setKeepScreenOn({ keepScreenOn: false }) } catch (e) {} },
+
+  // 다른 화면(읽기 화면·시스템 팝업)에 가려지면 화면 켜 두기만 풂. 닫는 타이머는 그대로 돎
+  onHide() {
+    if (extra) return
+    hiddenAt = Date.now(); hides++
+    // 6.0: 화면이 꺼지거나 시계로 가면 '목록을 만지는 중'은 끝난 것 (읽기 화면으로 갈 때는 그대로)
+    if (!inDetailAt) browsing = false
+    this.releaseScreen()
+  },
+
+  onDestroy() { if (extra) return; this.releaseScreen(); app.terminate() },
+
+  decode(b64) {
+    let n = b64.length
+    while (n > 0 && b64.charCodeAt(n - 1) === 61) n-- // '=' 제거
+    const len = Math.floor((n * 3) / 4)
+    const out = new Uint8Array(len)
+    let j = 0
+    for (let i = 0; i < n; i += 4) {
+      const a = LOOK[b64.charCodeAt(i)], b = LOOK[b64.charCodeAt(i + 1)]
+      const c = i + 2 < n ? LOOK[b64.charCodeAt(i + 2)] : 0, d = i + 3 < n ? LOOK[b64.charCodeAt(i + 3)] : 0
+      out[j++] = (a << 2) | (b >> 4)
+      if (j < len) out[j++] = ((b & 15) << 4) | (c >> 2)
+      if (j < len) out[j++] = ((c & 3) << 6) | d
+    }
+    return out
+  },
+}
+</script>
+
+<style>
+  @import '../../common/common.css';
+  .arrive { width: 100%; flex: 1; flex-direction: column; align-items: center; }
+  .tview { width: 100%; flex-direction: column; padding: 28px 24px 16px; }
+  .seg { width: 100%; flex-direction: column; }
+</style>

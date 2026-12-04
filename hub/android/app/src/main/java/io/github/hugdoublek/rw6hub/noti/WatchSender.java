@@ -185,9 +185,14 @@ public final class WatchSender {
                     // (사진 알림의 '사진 먼저 알림' 바로 뒤에 오는 사진이 1.5초 빨라짐)
                     if (ackSeen && System.currentTimeMillis() - lastOk < 3000) main.post(sendAll);
                     tr.launch = System.currentTimeMillis();
-                    nodeApi.launchWearApp(node.id, "/index")
+                    // 0.113: 워치 앱 6.2 부터는 알림 때문에 열 때 '/pages/arrive' 화면으로 엶 → 워치 앱이 직접 누른 것과 가려서,
+                    // 직접 누를 때는 폰 답을 기다리지 않고 바로 목록을 띄움. 1.2초 안에 앱이 켜졌다는 물음도 받음 확인도 없으면
+                    // 보통 주소로 다시 열고 실패를 셈 (3번 이어서 실패하면 그 뒤로는 안 씀)
+                    final boolean arr = useArrive(app);
+                    nodeApi.launchWearApp(node.id, arr ? "/pages/arrive" : "/index")
                             .addOnSuccessListener(v -> {
                                 tr.launchOk = System.currentTimeMillis();
+                                if (arr) main.postDelayed(() -> checkArrive(app, tr.launch, acked, launch), 1200);
                                 long[] times = text ? TEXT_RETRY : IMG_RETRY;
                                 for (long t : times) main.postDelayed(sendAll, t);
                                 // 그래도 안 받으면 앱을 한 번 더 열고 계속
@@ -204,6 +209,26 @@ public final class WatchSender {
                             .addOnFailureListener(e -> { ACK.remove(stamp); once.done(false, "워치 앱 열기 실패: " + e.getMessage() + "\n(워치 앱 설치·워치 권한 확인)"); });
                 })
                 .addOnFailureListener(e -> report(cb, false, "워치 조회 실패: " + e.getMessage()));
+    }
+
+    /** 알림 도착용 화면 주소를 써도 되나: 워치 앱 6.2 이상이고 이어진 실패가 3번 미만 */
+    static boolean useArrive(Context app) {
+        Prefs p = new Prefs(app);
+        return atLeast(p.watchVer(), 6.2) && p.arriveFail() < 3;
+    }
+
+    private static void checkArrive(Context app, long launched, java.util.concurrent.atomic.AtomicBoolean acked, Runnable relaunch) {
+        Prefs p = new Prefs(app);
+        io.github.hugdoublek.rw6hub.WatchLink link = io.github.hugdoublek.rw6hub.WatchLink.get(app);
+        if (askAt >= launched) { // 앱이 새로 켜져 물어 옴 = 그 화면 주소로 열림
+            if (p.arriveFail() != 0) p.setArriveFail(0);
+            return;
+        }
+        if (acked.get()) return; // 앱이 살아 있어서 바로 받음 (실패 아님)
+        int n = p.arriveFail() + 1;
+        p.setArriveFail(n);
+        link.log("알림 도착용 화면으로 열기: 1.2초 안에 반응 없음 → 보통 주소로 다시 엶 (" + n + "/3" + (n >= 3 ? ", 이제 안 씀" : "") + ")");
+        relaunch.run();
     }
 
     /** 워치로 보내는 설정: S + 진동 + 깨우기 + 글자크기(2) + 조용히 + 화면 켜 두는 시간(0.1초 단위, 3) */
