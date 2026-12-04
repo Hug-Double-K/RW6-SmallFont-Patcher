@@ -1,0 +1,1 @@
+이 조각은 룽즈님 한글패치의 번역표(messages.mo)를 바탕으로 wechat.appname 한 줄만 바꾼 것입니다.

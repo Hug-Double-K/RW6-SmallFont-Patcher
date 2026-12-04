@@ -1,0 +1,106 @@
+name: Build RW6 apps (Mi Manager apk + watch rpk)
+
+# 2026-12-03 정리: 쓰지 않는 옛 폰 앱(noti/android·memo/android)과 AI 시험(ai/)은 더 이상 빌드하지 않음.
+# 워치 앱 세 개(메신저 알림·메모·카메라 셔터)는 빌드 도구가 같으므로 한 번만 설치해 나눠 씀.
+# 설치는 tools/watch-build/package-lock.json 으로 버전을 고정(npm ci), 실패하면 3번까지 다시.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'noti/watch/**'
+      - 'noti/sign/**'
+      - 'memo/watch/**'
+      - 'cam/watch/**'
+      - 'hub/android/**'
+      - 'tools/watch-build/**'
+      - '.github/workflows/build-noti.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # ---------- Mi Manager (폰 앱 .apk) ----------
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build hub apk
+        working-directory: hub/android
+        run: gradle --no-daemon assembleRelease 2>&1 | tee ../../build-hub-android.log
+
+      # ---------- 워치 앱 빌드 도구 (한 번만 설치) ----------
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+      - name: Install watch build tools
+        if: always()
+        run: |
+          W=$RUNNER_TEMP/wtools
+          mkdir -p $W
+          cp tools/watch-build/package.json $W/
+          [ -f tools/watch-build/package-lock.json ] && cp tools/watch-build/package-lock.json $W/
+          cd $W
+          ok=0
+          for i in 1 2 3; do
+            if [ -f package-lock.json ]; then npm ci --no-audit --no-fund && ok=1 && break
+            else npm install --no-audit --no-fund && ok=1 && break; fi
+            echo "npm 실패 $i 번째 - 20초 뒤 다시"; sleep 20
+          done
+          [ $ok = 1 ] || exit 1
+          cp package-lock.json $GITHUB_WORKSPACE/tools/watch-build/package-lock.json
+          for d in noti memo cam; do rm -rf $GITHUB_WORKSPACE/$d/watch/node_modules; cp -r node_modules $GITHUB_WORKSPACE/$d/watch/node_modules; done
+
+      # ---------- 메신저 알림: '위챗 자리' 판 (워치페이스 253번 버튼으로 여는 판, 워치에는 이것만 설치) ----------
+      - name: Build noti rpk (WeChat slot)
+        if: always()
+        working-directory: noti/watch
+        run: |
+          cp src/manifest.json ../../manifest.keep.json
+          sed -i 's/"package": "io.github.hugdoublek.rw6noti"/"package": "com.tencent.wechatrtos"/' src/manifest.json
+          grep -n '"package"' src/manifest.json
+          npx aiot release 2>&1 | tee ../../build-watch-wechat.log
+          mv dist/*.rpk ../../RW6Noti_wechat.rpk 2>/dev/null || true
+          cp ../../manifest.keep.json src/manifest.json
+          ls -la ../../RW6Noti_wechat.rpk || true
+
+      # ---------- RW6 메모 ----------
+      - name: Build memo rpk
+        if: always()
+        working-directory: memo/watch
+        run: npx aiot release 2>&1 | tee ../../build-memo-watch.log
+
+      # ---------- 카메라 셔터 ----------
+      - name: Build cam rpk
+        if: always()
+        working-directory: cam/watch
+        run: npx aiot release 2>&1 | tee ../../build-cam-watch.log
+
+      # ---------- 결과물을 저장소에 올림 ----------
+      - name: Commit outputs
+        if: always()
+        run: |
+          mkdir -p noti/release memo/release cam/release hub/release
+          cp RW6Noti_wechat.rpk noti/release/RW6Noti_wechat.rpk 2>/dev/null || true
+          tail -60 build-watch-wechat.log > noti/release/build-watch.log 2>/dev/null || true
+          cp memo/watch/dist/*.rpk memo/release/RW6Memo.rpk 2>/dev/null || true
+          tail -60 build-memo-watch.log > memo/release/build-watch.log 2>/dev/null || true
+          cp cam/watch/dist/*.rpk cam/release/RW6Cam.rpk 2>/dev/null || true
+          tail -60 build-cam-watch.log > cam/release/build-watch.log 2>/dev/null || true
+          cp hub/android/app/build/outputs/apk/release/*.apk hub/release/MiManager.apk 2>/dev/null || true
+          tail -60 build-hub-android.log > hub/release/build-android.log 2>/dev/null || true
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add noti/release memo/release cam/release hub/release tools/watch-build/package-lock.json 2>/dev/null || true
+          git commit -m "Build outputs ${GITHUB_SHA::7} [skip ci]" || echo "nothing to commit"
+          git pull --rebase origin main || true
+          git push
