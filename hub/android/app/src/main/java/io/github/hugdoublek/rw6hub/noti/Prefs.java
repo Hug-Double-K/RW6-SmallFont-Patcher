@@ -104,8 +104,6 @@ public final class Prefs {
     /** 실행 주소에 표시를 붙여 열었는데 앱이 안 뜬 횟수 (3번이면 표시를 그만 붙임) */
     public String watchVer() { return sp.getString("watchVer", ""); }
     public void setWatchVer(String v) { sp.edit().putString("watchVer", v).apply(); }
-    public int arriveFail() { return sp.getInt("arriveFail", 0); }
-    public void setArriveFail(int n) { sp.edit().putInt("arriveFail", n).apply(); }
 
     public String lastLog() { return sp.getString("lastLog", "-"); }
     public void setLastLog(String v) { sp.edit().putString("lastLog", v).apply(); }

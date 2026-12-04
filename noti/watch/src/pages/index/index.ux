@@ -118,12 +118,9 @@ let waitTimer = null
 // 켜지는 데 걸린 시간 재기 (폰 기록에 남김): 스크립트 시작 / 화면 준비 / 폰의 '없음' 답 / 목록 그림
 const T0 = Date.now()
 let tInit = 0, tNone = 0, tSent = false
+let holdA = false // 폰이 '곧 알림'(A)을 보냄 → 목록을 먼저 띄우지 않음
 let fromSeen = '', srcInfo = '', pgInfo = '' // 진단: 실행 주소 표시, 앱을 연 곳, 화면 정보
-// 6.2: 폰이 알림 때문에 열 때는 '/pages/arrive'(이 파일과 같은 내용의 다른 화면)로 엶 → 켜지는 순간 누가 열었는지 앎
-//  - arrive 화면으로 켜짐 = 폰이 알림 때문에 엶 → 알림을 기다림 + 'aOK' 적음(이 워치는 화면 주소가 먹힘)
-//  - index 화면으로 켜짐 + aOK 있음 = 사용자가 직접 누름 → 폰 답을 기다리지 않고 바로 목록(끝 글자 P)
-//  - aOK 없음(아직 확인 전) = 예전처럼 폰 답(N/A)이나 0.7초를 기다림
-let viaArrive = false, depth0 = 0, extra = false
+// 6.3(사용자 선택 2026-12-05): 폰 답을 기다리지 않고 파일을 읽자마자 목록(끝 글자 I). 알림 때문에 열린 경우 목록이 잠깐 보였다 도착 화면으로 바뀜
 let prebuilt = false, tPre = 0 // 목록을 미리 만들어 뒀는가, 그때의 시각
 // 6.1: 처음엔 첫 화면 카드만 그리고(FIRST), 나머지는 목록이 보인 뒤 조금씩 붙임 → 알림이 많아도 빨리 뜸
 const FIRST = 5, MORE = 6
@@ -190,7 +187,7 @@ function reportTm() {
   setTimeout(() => {
     const tDrawn = Date.now()
     const clean = (x) => String(x || '').replace(/"/g, "'").replace(/\\/g, '/').substr(0, 80)
-    const msg = `${tInit - T0},${tNone ? tNone - T0 : 0},${tList - T0},${tDrawn - T0},${(IDX || []).length},${how} pre=${tPre ? tPre - T0 : 0} ap=${tAp} c=${FULL.length} from=${clean(fromSeen)} src=${clean(srcInfo)} pg=${clean(pgInfo)} d=${depth0} ka=${clean(ka.text())}`
+    const msg = `${tInit - T0},${tNone ? tNone - T0 : 0},${tList - T0},${tDrawn - T0},${(IDX || []).length},${how} pre=${tPre ? tPre - T0 : 0} ap=${tAp} c=${FULL.length} from=${clean(fromSeen)} src=${clean(srcInfo)} pg=${clean(pgInfo)} ka=${clean(ka.text())}`
     setTimeout(() => { try { if (conn) conn.send({ data: { tm: msg } }) } catch (e) {} }, Math.max(0, 1500 - (tDrawn - T0)))
   }, 0)
 }
@@ -217,15 +214,7 @@ export default {
   onInit() {
     const self = this
     tInit = Date.now()
-    try { viaArrive = String((self.$page || {}).name || '').indexOf('arrive') >= 0 } catch (e) { viaArrive = false }
-    try { depth0 = router.getLength() } catch (e) { depth0 = 0 }
-    // 앱이 살아 있는데 폰이 arrive 화면으로 열어 그 위에 겹쳐 생긴 경우: 이 화면은 바로 물러나고, 밑의 살아 있는 화면이 알림을 받음
-    if (viaArrive && depth0 > 1) {
-      extra = true
-      try { interconnect.instance().send({ data: { lc: `알림 도착용 화면이 살아 있는 앱 위에 겹쳐 물러남 (화면 ${depth0}개)` } }) } catch (e) {}
-      setTimeout(() => { try { router.back() } catch (e) {} }, 0)
-      return
-    }
+    holdA = false
     gotSetting = false
     browsing = false
     shownOnce = false
@@ -250,27 +239,16 @@ export default {
       // 5.3: 아직 기다리는 중이면 목록을 숨긴 채 미리 만들어 둠 (그리는 데 0.4~0.5초 — 기다리는 시간과 겹치게)
       // 5.5(= 5.3 방식으로 확정, 사용자 선택 2026-11-28): 아직 기다리는 중이면 목록을 숨긴 채 미리 만들어 둠
       // → 폰의 '없음' 답이 오면 보이기만 함. 알림 때문에 열린 경우엔 목록이 보이지 않고 도착 화면만 뜸.
-      if (self.mode === 'wait' && !how) { self.applyList(); prebuilt = true; tPre = Date.now(); self.pre = true }
+      // 6.3: 기다리지 않고 바로 목록 (폰이 '곧 알림'(A)을 이미 보냈으면 how 가 A 라 그대로 기다림)
+      if (self.mode === 'wait' && !how && !holdA) { how = 'I'; tPre = Date.now(); self.showList() }
     }))
     waitTimer = setTimeout(() => { if (self.mode === 'wait') { if (!how) how = 'T'; self.showList() } }, WAIT_MS)
-    // 6.2: 누가 열었는지는 화면 이름(viaArrive)으로 가림 — 맨 위 설명 참고
     try { fromSeen = String(self.from || '') } catch (e) { fromSeen = '' }
     try { srcInfo = JSON.stringify((app.getInfo() || {}).source || '') } catch (e) { srcInfo = 'err' }
     try { pgInfo = String((self.$page || {}).name) + '|' + String((self.$page || {}).path) + '|' + JSON.stringify((self.$page || {}).query || '') } catch (e) { pgInfo = 'err' }
-    if (viaArrive) {
-      if (waitTimer) clearTimeout(waitTimer)
-      waitTimer = setTimeout(() => { if (self.mode === 'wait') { if (!how) how = 'T'; self.showList() } }, 3000)
-      storage.set({ key: 'aOK', value: '1' })
-    } else {
-      storage.get({
-        key: 'aOK',
-        success(v) { if (v === '1' && self.mode === 'wait' && !how) { how = 'P'; self.showList() } },
-      })
-    }
   },
 
   onShow() {
-    if (extra) return
     // 5.9 시험: 다시 보일 때(앱이 살아 있었음) 폰 기록으로: 켜진 지·숨어 있던 시간·붙잡기 상태
     if (shownOnce && hiddenAt) {
       const back = inDetailAt > 0 ? '읽기 화면에서 돌아옴' : '다시 보임'
@@ -290,7 +268,6 @@ export default {
   // 도착 화면에서 뒤로(스와이프) = 목록으로
   // 도착 화면에서 왼쪽→오른쪽 스와이프 = 워치 메인 화면으로 (알림은 목록에 남음)
   onBackPress() {
-    if (extra) return false
     if (this.mode === 'arrive') { this.closeApp(); return true }
     return false
   },
@@ -334,6 +311,7 @@ export default {
       // 폰: 곧 알림을 보냄(알림 때문에 앱을 연 것) → 목록을 띄우지 말고 더 기다림 (5.1; 3초 안에 안 오면 목록)
       if (k === 'A') {
         if (self.mode === 'wait') {
+          holdA = true
           if (waitTimer) clearTimeout(waitTimer)
           waitTimer = setTimeout(() => { if (self.mode === 'wait') { if (!how) how = 'T'; self.showList() } }, 3000)
         }
@@ -847,14 +825,13 @@ export default {
 
   // 다른 화면(읽기 화면·시스템 팝업)에 가려지면 화면 켜 두기만 풂. 닫는 타이머는 그대로 돎
   onHide() {
-    if (extra) return
     hiddenAt = Date.now(); hides++
     // 6.0: 화면이 꺼지거나 시계로 가면 '목록을 만지는 중'은 끝난 것 (읽기 화면으로 갈 때는 그대로)
     if (!inDetailAt) browsing = false
     this.releaseScreen()
   },
 
-  onDestroy() { if (extra) return; this.releaseScreen(); app.terminate() },
+  onDestroy() { this.releaseScreen(); app.terminate() },
 
   decode(b64) {
     let n = b64.length

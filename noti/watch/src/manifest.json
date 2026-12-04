@@ -1,8 +1,8 @@
 {
   "package": "io.github.hugdoublek.rw6noti",
   "name": "메신저 알림",
-  "versionName": "6.2",
-  "versionCode": 54,
+  "versionName": "6.3",
+  "versionCode": 55,
   "minPlatformVersion": 1000,
   "icon": "/common/logo.png",
   "deviceTypeList": [
@@ -51,9 +51,6 @@
       },
       "pages/detail": {
         "component": "detail"
-      },
-      "pages/arrive": {
-        "component": "index"
       }
     }
   }

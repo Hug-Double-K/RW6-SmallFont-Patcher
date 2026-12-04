@@ -65,7 +65,6 @@ jobs:
         if: always()
         working-directory: noti/watch
         run: |
-          cp src/pages/index/index.ux src/pages/arrive/index.ux   # 6.2: 알림 도착용 화면 = 목록 화면과 같은 내용
           cp src/manifest.json ../../manifest.keep.json
           sed -i 's/"package": "io.github.hugdoublek.rw6noti"/"package": "com.tencent.wechatrtos"/' src/manifest.json
           grep -n '"package"' src/manifest.json
