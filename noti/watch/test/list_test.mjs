@@ -37,6 +37,10 @@ for (let i = 0; i < 30; i++) {
 files[`${META}/index.json`] = JSON.stringify(idx)
 files[`${META}/pins.json`] = JSON.stringify({ ['m:' + idx[20].name]: 5 })
 const fails = []
+// 화면 목록(page.list)은 넣은 카드의 사본을 가짐 (실제 워치에서 FULL 의 카드와 다른 물체일 수 있음)
+{ let _l = []
+  const wrap = (arr) => { const c = arr.map((o) => ({ ...o })); const p0 = c.push.bind(c); c.push = (o) => p0({ ...o }); return c }
+  Object.defineProperty(page, 'list', { get() { return _l }, set(v) { _l = wrap(v) }, configurable: true }) }
 const chk = (c, m) => { if (!c) fails.push(m) }
 page.onInit(); page.onShow(); run(50)
 console.log('미리 만든 카드', page.list.length, '모드', page.mode)
@@ -57,6 +61,13 @@ chk(page.notis === 29, '지운 뒤 개수')
 // 읽기 화면 갔다 돌아옴 → refreshList
 page.refreshList(); run(1000)
 chk(page.list.length >= 29, '돌아온 뒤 카드가 모자람 ' + page.list.length)
+// 읽기 화면에서 하나 지우고 돌아옴(파일·목록 파일에서 빠짐) → 화면 카드가 숨겨져야 함
+{ const victim = page.list[7].uri
+  delete files[victim]
+  files[`${META}/index.json`] = JSON.stringify(JSON.parse(files[`${META}/index.json`]).filter((e) => e.uri !== victim))
+  page.refreshList(); run(1000)
+  const c = page.list.find((l) => l.uri === victim)
+  chk(c && c.gone === true, '읽기 화면에서 지운 카드가 목록에 그대로 남음') }
 // 모두 지우기 = 아직 안 붙은 카드의 파일까지 지움
 page.applyList(); run(10)
 page.deleteAll(); run(500)

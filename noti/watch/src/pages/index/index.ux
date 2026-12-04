@@ -637,11 +637,18 @@ export default {
       FULL.forEach((li) => { li.items.forEach((u) => { have[u] = true }) })
       if (FULL.length && IDX.every((e) => have[e.uri])) {
         let full = false
-        FULL.forEach((li) => {
+        // 6.5: 화면에 붙은 카드(self.list[i])도 같이 고침 — 화면 목록의 카드는 FULL 의 카드와 다른 물체일 수 있어
+        // FULL 만 고치면 지운 카드가 화면에 그대로 남았음(6.1~6.4: 눌러 보면 '알림을 찾지 못했어요')
+        const fix = (li) => {
           const left = li.items.filter((u) => now[u])
-          if (!left.length) li.gone = true
+          if (!left.length) { if (!li.gone) li.gone = true }
           else if (!now[li.uri]) full = true // 카드에 보이던 가장 최근 메시지가 지워짐 → 카드를 새로 그림
           else if (left.length !== li.cnt) { li.items = left; li.cnt = left.length; li.badge = li.cnt > 1 ? `${li.cnt}개` : '' }
+        }
+        FULL.forEach((li, i) => {
+          fix(li)
+          const shown = self.list[i]
+          if (shown && shown !== li) fix(shown)
         })
         if (full) { self.applyList(); return }
         self.notis = IDX.length
@@ -734,6 +741,7 @@ export default {
     li.items.forEach((u) => { uris[u] = true; this.removeFile({ uri: u }) })
     this.idxRemove((e) => uris[e.uri], () => this.pinsClean())
     li.gone = true
+    if (FULL[i] && FULL[i] !== li && FULL[i].uri === li.uri) FULL[i].gone = true
     this.notis = Math.max(0, this.notis - li.cnt)
     if (!this.notis) this.deleteOn = false
     this.report()
