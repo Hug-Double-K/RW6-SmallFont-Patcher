@@ -71,6 +71,7 @@ import interconnect from '@system.interconnect'
 import router from '@system.router'
 import vibrator from '@system.vibrator'
 import brightness from '@system.brightness'
+import ka from '../../common/ka.js'
 
 const DIR = 'internal://mass/rw6noti'
 const ICONS = 'internal://mass/rw6noti_icons'
@@ -126,6 +127,8 @@ let shownOnce = false
 let browsing = false // 목록을 직접 만지며 보는 중 (그동안엔 새 알림이 와도 화면을 바꾸거나 앱을 닫지 않음)
 let inDetailAt = 0 // 읽기 화면을 연 시각 (0 = 안 열림). 읽는 동안엔 앱을 자동으로 닫지 않음
 let needS = false // 저장된 설정이 없어 폰에 요청한 상태
+// 5.9 시험: 앱이 뒤로 가도 살아 있는지 (켜진 횟수·숨은 시각을 폰 기록으로)
+let hiddenAt = 0, hides = 0, parks = 0
 // 읽기 화면을 연 지 3분 안일 때만 '읽는 중'으로 봄 (열어 둔 채 화면이 꺼져 계속 남는 경우 대비)
 function reading() { return inDetailAt > 0 && Date.now() - inDetailAt < 180000 }
 let gotSetting = false // 이번에 폰에서 설정을 받았는지 (받았으면 저장돼 있던 옛 설정으로 덮지 않음)
@@ -178,7 +181,7 @@ function reportTm() {
   setTimeout(() => {
     const tDrawn = Date.now()
     const clean = (x) => String(x || '').replace(/"/g, "'").replace(/\\/g, '/').substr(0, 80)
-    const msg = `${tInit - T0},${tNone ? tNone - T0 : 0},${tList - T0},${tDrawn - T0},${(IDX || []).length},${how} pre=${tPre ? tPre - T0 : 0} from=${clean(fromSeen)} src=${clean(srcInfo)} pg=${clean(pgInfo)}`
+    const msg = `${tInit - T0},${tNone ? tNone - T0 : 0},${tList - T0},${tDrawn - T0},${(IDX || []).length},${how} pre=${tPre ? tPre - T0 : 0} from=${clean(fromSeen)} src=${clean(srcInfo)} pg=${clean(pgInfo)} ka=${clean(ka.text())}`
     setTimeout(() => { try { if (conn) conn.send({ data: { tm: msg } }) } catch (e) {} }, Math.max(0, 1500 - (tDrawn - T0)))
   }, 0)
 }
@@ -252,6 +255,13 @@ export default {
   },
 
   onShow() {
+    // 5.9 시험: 다시 보일 때(앱이 살아 있었음) 폰 기록으로: 켜진 지·숨어 있던 시간·붙잡기 상태
+    if (shownOnce && hiddenAt) {
+      const back = inDetailAt > 0 ? '읽기 화면에서 돌아옴' : '다시 보임'
+      const lc = `${back}: 켜진 지 ${Math.round((Date.now() - T0) / 1000)}s, 숨어 있던 ${Math.round((Date.now() - hiddenAt) / 100) / 10}s, 숨은 횟수 ${hides}, 비켜 둔 횟수 ${parks}, 붙잡기 ${ka.text()}, 화면 ${this.mode}`
+      try { if (conn) conn.send({ data: { lc } }) } catch (e) {}
+    }
+    hiddenAt = 0
     inDetailAt = 0
     this.ready()
     // 처음 뜰 때는 onInit 이 이미 읽고 있으므로 다시 읽지 않음 (5.0: 두 번 그리던 것 방지), 다른 화면에서 돌아올 때만 새로 읽음
@@ -750,7 +760,15 @@ export default {
     if (reading()) { this.releaseScreen(); this.armClose(15000); return }
     // 사진을 기다리는 중: 사진이 뜨면 그때부터 다시 셈 (최대 15초까지만 기다림)
     if (this.cur.pending && Date.now() - arrivedAt < 15000) { this.armClose(1000); return }
-    this.closeApp()
+    this.parkApp()
+  },
+
+  // 5.9 시험: 자동으로 닫을 때 앱을 끝내지 않고 목록으로 바꿔 두기만 함 (화면은 워치 설정대로 꺼짐)
+  // → 다음 알림 때 앱을 처음부터 켜지 않아도 되는지(0.3초) 확인. 직접 '끄기'·밀어서 나가기는 예전처럼 끝냄
+  parkApp() {
+    parks++
+    this.releaseScreen()
+    if (this.mode !== 'list') this.showList()
   },
 
   // 화면 켜 두기를 풀고 → 풀린 뒤 앱 종료 (응답이 없어도 0.3초 뒤엔 종료)
@@ -765,13 +783,13 @@ export default {
     if (this.mode === 'list') return
     if (quietTimer) clearTimeout(quietTimer)
     const wait = this.cur.pending ? 12000 : 1500
-    quietTimer = setTimeout(() => { if (this.mode !== 'list' && !reading()) this.closeApp() }, wait)
+    quietTimer = setTimeout(() => { if (this.mode !== 'list' && !reading()) this.parkApp() }, wait)
   },
 
   releaseScreen() { try { brightness.setKeepScreenOn({ keepScreenOn: false }) } catch (e) {} },
 
   // 다른 화면(읽기 화면·시스템 팝업)에 가려지면 화면 켜 두기만 풂. 닫는 타이머는 그대로 돎
-  onHide() { this.releaseScreen() },
+  onHide() { hiddenAt = Date.now(); hides++; this.releaseScreen() },
 
   onDestroy() { this.releaseScreen(); app.terminate() },
 

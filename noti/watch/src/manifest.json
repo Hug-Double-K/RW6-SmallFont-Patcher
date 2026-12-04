@@ -1,8 +1,8 @@
 {
   "package": "io.github.hugdoublek.rw6noti",
   "name": "메신저 알림",
-  "versionName": "5.8",
-  "versionCode": 50,
+  "versionName": "5.9",
+  "versionCode": 51,
   "minPlatformVersion": 1000,
   "icon": "/common/logo.png",
   "deviceTypeList": [
@@ -29,11 +29,19 @@
     },
     {
       "name": "system.brightness"
+    },
+    {
+      "name": "system.request"
     }
   ],
   "config": {
     "logLevel": "log",
-    "designWidth": 432
+    "designWidth": 432,
+    "background": {
+      "features": [
+        "system.request"
+      ]
+    }
   },
   "router": {
     "entry": "pages/index",

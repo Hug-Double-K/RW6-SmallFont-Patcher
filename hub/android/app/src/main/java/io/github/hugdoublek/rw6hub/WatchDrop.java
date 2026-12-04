@@ -190,6 +190,8 @@ public final class WatchDrop {
                 try { result = c == null ? "err no handler" : c.run(path.substring(4)); }
                 catch (RuntimeException e) { result = "err " + e; }
                 answer(os, 200, result + "\n");
+            } else if (method.equals("GET") && path.equals("/hold")) {
+                hold(os, query);
             } else if (method.equals("GET") && path.equals("/ping")) {
                 answer(os, 200, "ok 0\n");
             } else {
@@ -200,6 +202,33 @@ public final class WatchDrop {
             if (k != null) k.log("워치 보고: 받다가 실패 (" + e.getMessage() + ")");
         } finally {
             try { s.close(); } catch (IOException ignored) {}
+        }
+    }
+
+    /** 0.110 시험: 워치 알림 앱이 뒤로 가도 살아 있게 붙잡는 내려받기(Vela 백그라운드 실행).
+     *  아주 천천히(20초에 1바이트) 보내며 최대 60분 열어 둠. 끊기면 워치가 30초 뒤 다시 요청함. */
+    static final java.util.concurrent.atomic.AtomicInteger holds = new java.util.concurrent.atomic.AtomicInteger();
+    private void hold(OutputStream os, String query) throws IOException {
+        long t0 = System.currentTimeMillis();
+        int now = holds.incrementAndGet();
+        Sink k = sink;
+        if (k != null) k.log("워치 알림 앱 붙잡기 시작 (" + query + ", 지금 " + now + "개)");
+        String why = "60분 다 됨";
+        try {
+            os.write(("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 100000\r\nConnection: close\r\n\r\n")
+                    .getBytes(StandardCharsets.ISO_8859_1));
+            os.flush();
+            while (System.currentTimeMillis() - t0 < 60 * 60 * 1000L) {
+                os.write('.');
+                os.flush();
+                try { Thread.sleep(20000); } catch (InterruptedException e) { why = "중단"; break; }
+            }
+        } catch (IOException e) {
+            why = "워치 쪽이 끊음";
+        } finally {
+            holds.decrementAndGet();
+            k = sink;
+            if (k != null) k.log("워치 알림 앱 붙잡기 끝: " + why + " (" + (System.currentTimeMillis() - t0) / 1000 + "초)");
         }
     }
 

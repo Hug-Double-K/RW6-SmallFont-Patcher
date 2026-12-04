@@ -161,10 +161,14 @@ public final class WatchSender {
                     // 한 번에 한 묶음만 보냄 (겹치면 워치에서 조각 순서가 섞임)
                     java.util.concurrent.atomic.AtomicBoolean inFlight = new java.util.concurrent.atomic.AtomicBoolean(false);
                     java.util.concurrent.atomic.AtomicInteger sentTimes = new java.util.concurrent.atomic.AtomicInteger(0);
+                    java.util.concurrent.atomic.AtomicLong lastSend = new java.util.concurrent.atomic.AtomicLong(0);
                     Runnable sendAll = () -> {
                         if (gen != GEN || acked.get() || !inFlight.compareAndSet(false, true)) return;
                         // 사진은 확인 응답이 지원될 때만 다시 보냄 (아니면 같은 사진을 여러 번 보내 느려짐)
                         if (!text && sentTimes.get() > 0 && !ackSeen) { inFlight.set(false); return; }
+                        // 0.110: 사진은 방금(4초 안) 보냈으면 다시 보내지 않음 (켜지는 순간 보낸 것과 겹치지 않게)
+                        if (!text && System.currentTimeMillis() - lastSend.get() < 4000) { inFlight.set(false); return; }
+                        lastSend.set(System.currentTimeMillis());
                         sentTimes.incrementAndGet();
                         if (tr.first == 0) tr.first = System.currentTimeMillis();
                         sendNext(msgApi, node.id, chunks, 0, (ok, m) -> {
@@ -302,6 +306,10 @@ public final class WatchSender {
                             .addOnSuccessListener(v -> link.log("워치 앱 상태 물음 받음: '곧 알림' 답 보냄 → 워치가 받음 " + (System.currentTimeMillis() - t0) + "ms"));
                 } catch (Exception ignored) {}
             }
+            // 0.110: 앱이 켜지는 순간 내용도 바로 보냄 — 워치가 받아 두었다가 앱이 받을 준비가 되면 바로 넘겨 줌
+            // (예전엔 정해 둔 때(글 0.2·0.6·1.1초, 사진 1.5초 뒤)까지 기다렸고, 사진은 그때 못 받으면 7초 뒤였음)
+            Runnable r = readyWaiter;
+            if (r != null) new Handler(Looper.getMainLooper()).post(r);
             return;
         }
         if (!atLeast(ver, 4.8)) return;
@@ -420,6 +428,11 @@ public final class WatchSender {
             Wearable.getMessageApi(app).addListener(nodeId, (id, data) -> {
                 String s = new String(data, StandardCharsets.UTF_8);
                 // (0.91) 시간 보고를 '받음 확인'보다 먼저 가려냄: 보고 글 안의 packageName 에 ack 라는 글자가 들어 있어 확인으로 잘못 읽혔음
+                if (s.contains("\"lc\"")) { // 5.9 시험: 워치 앱이 뒤로 갔다가 다시 보임 = 앱이 살아 있었음
+                    java.util.regex.Matcher lm = java.util.regex.Pattern.compile("\"lc\"\\s*:\\s*\"([^\"]*)\"").matcher(s);
+                    if (lm.find()) io.github.hugdoublek.rw6hub.WatchLink.get(app).log("워치 알림 앱 " + lm.group(1));
+                    return;
+                }
                 if (s.contains("\"tm\"")) { // 워치 앱이 켜지는 데 걸린 시간(4.9부터): 스크립트 시작부터 화면 준비·폰 답·목록 그림까지 ms
                     java.util.regex.Matcher tm = java.util.regex.Pattern.compile("\"tm\"\\s*:\\s*\"([^\"]*)\"").matcher(s);
                     if (tm.find()) {

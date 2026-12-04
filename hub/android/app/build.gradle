@@ -14,8 +14,8 @@ android {
         applicationId "io.github.hugdoublek.rw6hub"
         minSdk 26
         targetSdk 34
-        versionCode 109
-        versionName "0.109"
+        versionCode 110
+        versionName "0.110"
     }
 
     signingConfigs {

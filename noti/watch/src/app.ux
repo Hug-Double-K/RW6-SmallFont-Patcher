@@ -1,7 +1,10 @@
 <script>
+import ka from './common/ka.js'
 export default {
   onCreate() {
     console.log("app created")
+    // 5.9 시험: 뒤로 가도 앱이 살아 있게 (폰이 늦게 붙어도 되게 3초 뒤)
+    setTimeout(() => ka.start(), 3000)
   },
   onDestroy() {
     console.log("app destroyed")
