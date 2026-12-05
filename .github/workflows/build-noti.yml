@@ -69,9 +69,9 @@ jobs:
           sed -i 's/"package": "io.github.hugdoublek.rw6noti"/"package": "com.tencent.wechatrtos"/' src/manifest.json
           grep -n '"package"' src/manifest.json
           npx aiot release 2>&1 | tee ../../build-watch-wechat.log
-          mv dist/*.rpk ../../RW6Noti_wechat.rpk 2>/dev/null || true
+          mv dist/*.rpk ../../RW6Noti.rpk 2>/dev/null || true
           cp ../../manifest.keep.json src/manifest.json
-          ls -la ../../RW6Noti_wechat.rpk || true
+          ls -la ../../RW6Noti.rpk || true
 
       # ---------- RW6 메모 ----------
       - name: Build memo rpk
@@ -90,7 +90,7 @@ jobs:
         if: always()
         run: |
           mkdir -p noti/release memo/release cam/release hub/release
-          cp RW6Noti_wechat.rpk noti/release/RW6Noti_wechat.rpk 2>/dev/null || true
+          cp RW6Noti.rpk noti/release/RW6Noti.rpk 2>/dev/null || true
           tail -60 build-watch-wechat.log > noti/release/build-watch.log 2>/dev/null || true
           cp memo/watch/dist/*.rpk memo/release/RW6Memo.rpk 2>/dev/null || true
           tail -60 build-memo-watch.log > memo/release/build-watch.log 2>/dev/null || true
