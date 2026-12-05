@@ -637,18 +637,20 @@ export default {
       FULL.forEach((li) => { li.items.forEach((u) => { have[u] = true }) })
       if (FULL.length && IDX.every((e) => have[e.uri])) {
         let full = false
-        // 6.5: 화면에 붙은 카드(self.list[i])도 같이 고침 — 화면 목록의 카드는 FULL 의 카드와 다른 물체일 수 있어
-        // FULL 만 고치면 지운 카드가 화면에 그대로 남았음(6.1~6.4: 눌러 보면 '알림을 찾지 못했어요')
-        const fix = (li) => {
-          const left = li.items.filter((u) => now[u])
-          if (!left.length) { if (!li.gone) li.gone = true }
-          else if (!now[li.uri]) full = true // 카드에 보이던 가장 최근 메시지가 지워짐 → 카드를 새로 그림
-          else if (left.length !== li.cnt) { li.items = left; li.cnt = left.length; li.badge = li.cnt > 1 ? `${li.cnt}개` : '' }
-        }
+        // 6.6: 값은 반드시 '화면에 붙은 카드'(self.list[i])를 거쳐 먼저 쓰고, 그다음 FULL 의 카드에 씀.
+        // 화면 카드가 FULL 카드를 감싼 것이면, FULL 을 먼저 고친 뒤에는 화면 카드에 같은 값을 써도 '안 바뀜'으로 쳐서
+        // 화면이 그대로 남음(6.5: FULL 먼저 + '이미 gone 이면 건너뜀' 때문에 지운 카드가 계속 보였음).
+        // 화면 카드가 사본이어도, 같은 물체여도 이 순서면 됨. 판단은 고치기 전 값으로 함.
         FULL.forEach((li, i) => {
-          fix(li)
           const shown = self.list[i]
-          if (shown && shown !== li) fix(shown)
+          const left = li.items.filter((u) => now[u])
+          if (!left.length) { if (shown) shown.gone = true; li.gone = true }
+          else if (!now[li.uri]) full = true // 카드에 보이던 가장 최근 메시지가 지워짐 → 카드를 새로 그림
+          else if (left.length !== li.cnt) {
+            const badge = left.length > 1 ? `${left.length}개` : ''
+            if (shown) { shown.items = left; shown.cnt = left.length; shown.badge = badge }
+            li.items = left; li.cnt = left.length; li.badge = badge
+          }
         })
         if (full) { self.applyList(); return }
         self.notis = IDX.length

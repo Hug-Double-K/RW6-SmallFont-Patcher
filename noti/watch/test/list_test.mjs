@@ -37,10 +37,24 @@ for (let i = 0; i < 30; i++) {
 files[`${META}/index.json`] = JSON.stringify(idx)
 files[`${META}/pins.json`] = JSON.stringify({ ['m:' + idx[20].name]: 5 })
 const fails = []
-// 화면 목록(page.list)은 넣은 카드의 사본을 가짐 (실제 워치에서 FULL 의 카드와 다른 물체일 수 있음)
+// 화면 목록(page.list)이 워치에서 어떤 꼴인지 모르므로 세 가지를 다 흉내 냄 (WATCH=copy|proxy|same)
+//  copy  = 넣은 카드의 사본을 가짐(FULL 의 카드와 다른 물체)
+//  proxy = 같은 카드를 감싼 것 — '감싼 것을 거쳐 값이 바뀔 때'만 화면이 따라 바뀜(값이 그대로면 안 바뀜)
+//  same  = 같은 물체 그대로
+// SCREEN = 화면에 실제로 보이는 값 (uri → {gone, badge})
+const WATCH = process.env.WATCH || 'copy'
+const SCREEN = {}
 { let _l = []
-  const wrap = (arr) => { const c = arr.map((o) => ({ ...o })); const p0 = c.push.bind(c); c.push = (o) => p0({ ...o }); return c }
+  const see = (o) => { SCREEN[o.uri] = { gone: o.gone, badge: o.badge } }
+  const one = (o) => {
+    if (WATCH === 'same') { see(o); return o }
+    if (WATCH === 'copy') { const c = { ...o }; see(c); return new Proxy(c, { set(t, k, v) { t[k] = v; see(t); return true } }) }
+    see(o)
+    return new Proxy(o, { set(t, k, v) { const ch = t[k] !== v; t[k] = v; if (ch) see(t); return true } })
+  }
+  const wrap = (arr) => { const c = arr.map(one); const p0 = c.push.bind(c); c.push = (o) => p0(one(o)); return c }
   Object.defineProperty(page, 'list', { get() { return _l }, set(v) { _l = wrap(v) }, configurable: true }) }
+const onScreen = (uri) => (WATCH === 'same' ? (page.list.find((l) => l.uri === uri) || {}) : (SCREEN[uri] || {}))
 const chk = (c, m) => { if (!c) fails.push(m) }
 page.onInit(); page.onShow(); run(50)
 console.log('미리 만든 카드', page.list.length, '모드', page.mode)
@@ -66,8 +80,23 @@ chk(page.list.length >= 29, '돌아온 뒤 카드가 모자람 ' + page.list.len
   delete files[victim]
   files[`${META}/index.json`] = JSON.stringify(JSON.parse(files[`${META}/index.json`]).filter((e) => e.uri !== victim))
   page.refreshList(); run(1000)
-  const c = page.list.find((l) => l.uri === victim)
-  chk(c && c.gone === true, '읽기 화면에서 지운 카드가 목록에 그대로 남음') }
+  chk(onScreen(victim).gone === true, '읽기 화면에서 지운 카드가 화면에 그대로 남음') }
+// 묶인 카드(같은 방 3건)에서 옛 메시지 하나만 지우고 돌아옴 → 화면의 'N개' 표시가 줄어야 함
+{ const j = JSON.parse(files[`${META}/index.json`])
+  j[10].rk = j[11].rk = j[12].rk = '묶음방'
+  files[`${META}/index.json`] = JSON.stringify(j)
+  page.refreshList(); run(10); page.applyList(); run(3000)
+  const card = page.list.find((l) => l.cnt === 3)
+  chk(!!card, '묶인 카드가 안 만들어짐')
+  if (card) {
+    const old = card.items[2]
+    delete files[old]
+    files[`${META}/index.json`] = JSON.stringify(JSON.parse(files[`${META}/index.json`]).filter((e) => e.uri !== old))
+    page.refreshList(); run(1000)
+    chk(onScreen(card.uri).badge === '2개', '묶인 카드의 개수 표시가 화면에서 안 줄어듦: ' + onScreen(card.uri).badge) } }
+// 목록에서 '지우기'로 지운 카드도 화면에서 숨겨져야 함
+{ const v = page.list[5]; const u = v.uri; page.deleteOne(v, 5); run(100)
+  chk(onScreen(u).gone === true, "목록의 '지우기'로 지운 카드가 화면에 남음") }
 // 모두 지우기 = 아직 안 붙은 카드의 파일까지 지움
 page.applyList(); run(10)
 page.deleteAll(); run(500)
@@ -76,4 +105,4 @@ chk(left.length === 0, '모두 지우기 뒤 남은 파일 ' + left.length)
 const tm = sent.find((d) => d && d.tm)
 console.log('시간 줄', tm && tm.tm.slice(0, 60), (tm.tm.match(/fr=\S*/)||[])[0])
 chk(tm && / ap=\d+ c=\d+/.test(tm.tm), '시간 줄에 ap/c 없음')
-console.log(fails.length ? 'X ' + fails.join(' / ') : 'O 모두 통과'); process.exit(fails.length ? 1 : 0)
+console.log(WATCH, fails.length ? 'X ' + fails.join(' / ') : 'O 모두 통과'); process.exit(fails.length ? 1 : 0)
