@@ -18,3 +18,16 @@ ai/android/app/build/
 ai/android/build/
 cam/watch/node_modules/
 cam/watch/dist/
+
+# 2026-12-10 서명 키 교체: 새 키·비밀번호는 저장소 밖(PC)에만 둠. 실수로 복사해 넣어도 올라가지 않게
+RW6-keys/
+keys/
+**/sign-local/
+**/sign/*.local.*
+*.p12
+**/keystore.local.properties
+
+# 2026-12-10 공개 저장소에서 뺀 묶음 (PC 사본은 남김)
+pack/miwear.watch.p65/3.100.043/BinggraeBody85Menu80/
+pack/miwear.watch.p65/3.100.043/AppName-MessengerNoti2/
+pack/miwear.watch.p65/3.100.043/AppName-WeChat/

@@ -18,13 +18,10 @@
 | NanumSmall85Medium / 80Medium | 나눔고딕 | 85% / 80% | 나눔고딕 |
 | NanumSmall85Both | 85% | 85% | 나눔고딕 |
 | NanumSmallBody85Menu80 | 85% | 80% | 나눔고딕 |
-| BinggraeBody85Menu80 | 빙그레체 85% | 80% | 빙그레체 |
 
 지원 펌웨어: 3.100.043. 축소 글꼴은 `make_small_font.py` 로 만들고 `rw6patch.py make` 로 묶음을 만듭니다.
 글꼴 라이선스는 `font/License/` 를 보세요(나눔고딕 SIL OFL 1.1).
 
 ## 출처
-
-- `pack/…/AppName-*` (워치 앱 목록 이름표 조각)은 **룽즈님 한글패치**의 번역표를 바탕으로, 한 줄(`wechat.appname`)만 바꾼 것입니다.
 
 영감을 준 룽즈님께 감사드립니다.

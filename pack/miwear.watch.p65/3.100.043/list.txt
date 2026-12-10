@@ -1,11 +1,8 @@
 Test-Face
-AppName-MessengerNoti2 messages
 NanumSmall85Both Medium,Demibold,Regular
 NanumSmallBody85Menu80 Medium,Demibold,Regular
-BinggraeBody85Menu80 Medium,Demibold,Regular
 NanumSmall85Body Medium,Demibold,Regular
 NanumSmall80Body Medium,Demibold,Regular
 NanumSmall85Medium Medium,Demibold,Regular
 NanumSmall80Medium Medium,Demibold,Regular
 MapTest Medium,Demibold,Regular
-AppName-WeChat messages

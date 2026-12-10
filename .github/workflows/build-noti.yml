@@ -4,17 +4,9 @@ name: Build RW6 apps (Mi Manager apk + watch rpk)
 # 워치 앱 세 개(메신저 알림·메모·카메라 셔터)는 빌드 도구가 같으므로 한 번만 설치해 나눠 씀.
 # 설치는 tools/watch-build/package-lock.json 으로 버전을 고정(npm ci), 실패하면 3번까지 다시.
 
+# 2026-12-11 사용자 결정: CI 자동 빌드를 끔. 이 빌드는 옛 서명 키로 서명하므로 push로도, 수동 실행으로도 돌지 않게 막음.
+# 앱은 PC에서 새 키(저장소 밖)로 빌드함. 다시 켜려면 아래 push 트리거와 job의 `if: false`를 되돌릴 것.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'noti/watch/**'
-      - 'noti/sign/**'
-      - 'memo/watch/**'
-      - 'cam/watch/**'
-      - 'hub/android/**'
-      - 'tools/watch-build/**'
-      - '.github/workflows/build-noti.yml'
   workflow_dispatch:
 
 permissions:
@@ -22,6 +14,7 @@ permissions:
 
 jobs:
   build:
+    if: false   # 꺼 둠(2026-12-11). 수동 실행해도 건너뜀
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
