@@ -201,6 +201,8 @@ public class MainActivity extends Activity implements WatchLink.StateListener {
         voiceSwitch = toggle(c, "음성 답변", "워치 스피커로 읽기 · \"조용히 해\" / \"소리로 말해\"로도 바뀜",
                 on -> prefs.edit().putBoolean("aiVoice", on).apply());
         line(c);
+        row(c, "기록 · 번역", "말한 것을 받아 적거나 번역해 폰에 남기기 · 받은 목록", v -> startActivity(new Intent(this, CrownActivity.class)));
+        line(c);
         aiKeySub = row(c, "Gemini API 키 · 모델", "", v -> aiSettings());
 
         // ── 워치 ──

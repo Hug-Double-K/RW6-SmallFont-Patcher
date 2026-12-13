@@ -108,6 +108,11 @@
             android:exported="false"
             android:label="건강" />
 
+        <activity
+            android:name=".CrownActivity"
+            android:exported="false"
+            android:label="기록 · 번역" />
+
         <!-- 워치 셔터: 열려 있는 카메라 앱의 셔터를 대신 누름 -->
         <activity
             android:name=".WakeCameraActivity"

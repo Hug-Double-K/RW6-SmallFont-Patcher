@@ -256,17 +256,11 @@ public final class XiaoAi {
                 long t0 = System.currentTimeMillis();
                 WatchWeather.get(app).refreshForAi();
                 String reply = gemini(key, prefs.getString("aiModel", DEFAULT_MODEL), ogg);
-                // 명령 줄(CMD:)은 따로 떼어 냄
-                StringBuilder rest = new StringBuilder();
-                for (String line : reply.split("\n")) {
-                    String t = line.trim();
-                    if (t.startsWith("CMD:")) cmd[0] = t.substring(4).trim();
-                    else rest.append(line).append('\n');
-                }
-                reply = rest.toString().trim();
-                int ai = reply.indexOf("A:");
-                if (reply.startsWith("Q:") && ai > 0) { q = reply.substring(2, ai).trim(); a = reply.substring(ai + 2).trim(); }
-                else a = reply;
+                // 명령 줄(CMD:)은 따로 떼어 냄 (풀이는 CrownText — PC 시험 hub/tools/crowntest)
+                CrownText.Reply pr = CrownText.parse(reply);
+                cmd[0] = pr.cmd;
+                q = pr.q;
+                a = pr.a;
                 if (myGen != gen) { log("새 질문이 시작돼 앞 질문의 답은 버림"); return; }
                 log(String.format(Locale.US, "Gemini %.1f초 · 들은 말: %s", (System.currentTimeMillis() - t0) / 1000f, q));
                 log("답: " + a);
@@ -284,6 +278,13 @@ public final class XiaoAi {
                 if (!fq.isEmpty()) send(partial(fq), "들은 말");
                 send(instr(STOP_CAPTURE), "녹음 멈춤");
                 send(instr(RECOGNIZE_RESULT).msg(2, new Pb.W().bool(1, true).msg(2, new Pb.W().msg(1, new Pb.W().str(1, fq.isEmpty() ? "…" : fq)))), "최종 인식");
+                if (CrownText.kindOf(cmd[0]) != null) {
+                    // 기록·번역(0.118): 폰에 남기고 워치에는 결과 글 또는 '보냄'만. 소리로 읽지는 않음.
+                    showText(CrownNotes.handle(XiaoAi.this.app, cmd[0], fq, fa), true);
+                    active = false;
+                    lastEndAt = System.currentTimeMillis();
+                    return;
+                }
                 boolean app = cmd[0] != null && runCommand(cmd[0]);
                 showText(fa, !app);
                 if (prefs.getBoolean("aiVoice", true)) voice.speak(fa);
@@ -379,6 +380,7 @@ public final class XiaoAi {
                 + "사용자가 타이머를 맞춰 달라고 하면 마지막 줄에 'CMD: TIMER <전체 초>'를 써(예: 1분 45초 → CMD: TIMER 105). "
                 + "알람을 맞춰 달라고 하면 마지막 줄에 'CMD: ALARM <yyyy-MM-ddTHH:mm> <이름>'을 써(지금 이후 가장 가까운 그 시각). 그때 A는 맞췄다고 짧게 말해. "
                 + "사용자가 조용히 해 달라거나 소리 내지 말라고(무음으로, 말하지 마 등) 하면 마지막 줄에 'CMD: VOICE OFF'를, 다시 소리로 말해 달라고 하면 'CMD: VOICE ON'을 써. 그때 A는 알겠다고 짧게 말해. "
+                + CrownText.rules(prefs.getString("crownMode", CrownText.MODE_AI), prefs.getString("crownLang", "영어"))
                 + "그 밖에는 CMD 줄을 쓰지 마. "
                 + "날씨를 물으면 다음 실제 날씨 정보로만 답해(지어내지 마): " + (WatchWeather.get(app).summary().isEmpty() ? "(날씨 정보 없음)" : WatchWeather.get(app).summary()) + ". "
                 + "사용자는 " + prefs.getString("place", "서울 광진구 구의1동") + "에 있어. 지금은 한국 시간 " + now + " 이야.";
@@ -388,7 +390,7 @@ public final class XiaoAi {
         parts.put(new JSONObject().put("inline_data", new JSONObject()
                 .put("mime_type", "audio/ogg").put("data", Base64.encodeToString(ogg, Base64.NO_WRAP))));
         body.put("contents", new JSONArray().put(new JSONObject().put("role", "user").put("parts", parts)));
-        body.put("generationConfig", new JSONObject().put("maxOutputTokens", 400));
+        body.put("generationConfig", new JSONObject().put("maxOutputTokens", 800));
         HttpURLConnection c = (HttpURLConnection) new URL("https://generativelanguage.googleapis.com/v1beta/models/"
                 + URLEncoder.encode(model.trim(), "UTF-8") + ":generateContent").openConnection();
         c.setConnectTimeout(10000);
