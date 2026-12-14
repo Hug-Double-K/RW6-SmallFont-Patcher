@@ -279,7 +279,7 @@ public final class XiaoAi {
                 send(instr(STOP_CAPTURE), "녹음 멈춤");
                 send(instr(RECOGNIZE_RESULT).msg(2, new Pb.W().bool(1, true).msg(2, new Pb.W().msg(1, new Pb.W().str(1, fq.isEmpty() ? "…" : fq)))), "최종 인식");
                 if (CrownText.kindOf(cmd[0]) != null) {
-                    // 기록·번역(0.118): 폰에 남기고 워치에는 결과 글 또는 '보냄'만. 소리로 읽지는 않음.
+                    // 기록·번역(0.122): 폰에 남기고 워치에는 결과 글 또는 '보냄'만. 소리로 읽지는 않음.
                     showText(CrownNotes.handle(XiaoAi.this.app, cmd[0], fq, fa), true);
                     active = false;
                     lastEndAt = System.currentTimeMillis();

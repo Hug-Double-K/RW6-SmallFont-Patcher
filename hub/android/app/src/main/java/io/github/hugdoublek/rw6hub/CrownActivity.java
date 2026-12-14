@@ -19,7 +19,7 @@ import android.widget.Toast;
 
 import java.util.List;
 
-/** 크라운 '기록·번역' 설정과 받은 목록 (0.118) */
+/** 크라운 '기록·번역' 설정과 받은 목록 (0.122) */
 public class CrownActivity extends Activity {
     private static final int BG = 0xFF101114, CARD = 0xFF1C1E24, LINE = 0xFF2B2E37, TEXT = 0xFFF2F3F5, SUB = 0xFF9AA0AC, ACCENT = 0xFFFF6FA8;
     private static final String[] MODES = {CrownText.MODE_AI, CrownText.MODE_NOTE, CrownText.MODE_TRANS};

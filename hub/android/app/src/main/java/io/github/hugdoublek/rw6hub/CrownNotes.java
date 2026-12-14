@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * 크라운 음성 '기록·번역' 결과를 폰에 남김 (0.118).
+ * 크라운 음성 '기록·번역' 결과를 폰에 남김 (0.122).
  * 남길 곳은 설정에서 따로 켜고 끔(pref hub): crownList 목록(기본 켬) · crownNotify 알림(기본 켬) · crownClip 클립보드(기본 끔)
  * · crownShare 메모 앱으로 넘기기(기본 끔 — 알림을 누르면 공유 창이 뜸; 뒤에서 도는 앱은 화면을 직접 못 띄움).
  * 워치 화면: crownShow(기본 켬)면 결과 글, 끄면 '보냄'만.
